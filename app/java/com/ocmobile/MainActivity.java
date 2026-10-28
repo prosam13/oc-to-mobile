@@ -1,8 +1,10 @@
 package com.ocmobile;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +25,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     private static final String TAG = "OCMobile";
     private static final String BOOTSTRAP_URL = "file:///android_asset/bootstrap.html";
+    private static final int REQ_PICK_FOLDER = 1001;
+    private static final int REQ_STORAGE_PERMISSION = 1002;
 
     private WebView web;
     private ProgressBar progress;
@@ -52,6 +56,78 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIntent(intent);
+    }
+
+    /** Вызывается из {@link WebBridge#pickFolder()}. Результат придёт в JS через ocmOnFolderPicked(). */
+    public void pickFolder(String title) {
+        runOnUiThread(() -> {
+            if (!hasStoragePermission()) {
+                requestPermissions(
+                        new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                        REQ_STORAGE_PERMISSION);
+                return;
+            }
+            openFolderPicker(title);
+        });
+    }
+
+    private boolean hasStoragePermission() {
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void openFolderPicker(String title) {
+        Intent intent = new Intent(this, com.ocmobile.ui.FolderPickerActivity.class);
+        if (title != null && !title.isEmpty()) {
+            intent.putExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_TITLE, title);
+        }
+        try {
+            startActivityForResult(intent, REQ_PICK_FOLDER);
+        } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "folder picker не найден", e);
+            deliverPickedFolder(null, false);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_STORAGE_PERMISSION) {
+            return;
+        }
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            openFolderPicker(null);
+        } else {
+            Log.w(TAG, "нет разрешения на хранилище");
+            deliverPickedFolder(null, false);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK_FOLDER) {
+            return;
+        }
+        String path = null;
+        boolean canWrite = false;
+        if (resultCode == RESULT_OK && data != null) {
+            path = data.getStringExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_PICKED_PATH);
+            canWrite = data.getBooleanExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_CAN_WRITE, false);
+        }
+        deliverPickedFolder(path, canWrite);
+    }
+
+    private void deliverPickedFolder(String path, boolean canWrite) {
+        String js = "window.ocmOnFolderPicked && window.ocmOnFolderPicked("
+                + (path == null ? "null" : quote(path)) + "," + canWrite + ")";
+        Log.i(TAG, "picked folder: " + (path == null ? "<отменено>" : path) + " canWrite=" + canWrite);
+        if (web != null) {
+            web.evaluateJavascript(js, null);
+        }
     }
 
     private void handleIntent(Intent intent) {
@@ -89,6 +165,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     @SuppressWarnings({"SetJavaScriptEnabled", "deprecation"})
     private void configureWebView() {
+        // chrome://inspect + CDP: только в отладочной сборке
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

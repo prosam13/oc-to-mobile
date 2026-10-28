@@ -3,4 +3,15 @@
     <string name="app_name">OC Mobile</string>
     <string name="status_preparing">Подготовка рантайма…</string>
     <string name="runtime_unavailable">Рантайм не установлен</string>
+
+    <!-- Выбор папки -->
+    <string name="folder_picker_pick">Выбрать</string>
+    <string name="folder_picker_pick_this">Выбрать эту папку</string>
+    <string name="folder_picker_up">Вверх</string>
+    <string name="folder_picker_empty">Папка пуста</string>
+    <string name="folder_picker_unreadable">Содержимое недоступно</string>
+    <string name="folder_picker_count">Подпапок: %d</string>
+    <string name="folder_picker_no_access">Нет доступа к папке</string>
+    <string name="folder_picker_no_access_hint">Приложение не может прочитать содержимое этой папки. Разрешите доступ к файлам и попробуйте снова.</string>
+    <string name="folder_picker_request_access">Запросить доступ</string>
 </resources>

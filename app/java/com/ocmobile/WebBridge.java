@@ -59,7 +59,8 @@ public class WebBridge {
 
     @JavascriptInterface
     public String pickFolder() {
-        // Этап 4: FolderPickerActivity на File.listFiles() с legacy-доступом.
+        // Асинхронно: результат придёт в window.ocmOnFolderPicked(path, canWrite).
+        ((MainActivity) activity).pickFolder(null);
         return "";
     }
 

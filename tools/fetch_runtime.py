@@ -312,8 +312,12 @@ def main() -> None:
     proot_tar = extract_deb_member(deb_paths["proot"][0], (
         "data/data/com.termux/files/usr/bin",
         "data/data/com.termux/files/usr/lib",
+        "data/data/com.termux/files/usr/libexec",
     ))
     add_file("bin/proot", pick_from_tar(proot_tar, "bin/proot"), mode=0o700)
+    # без лоадера proot не запускается: PROOT_LOADER/PROOT_LOADER_32 в oc-shell
+    add_file("libexec/proot/loader", pick_from_tar(proot_tar, "libexec/proot/loader"), mode=0o700)
+    add_file("libexec/proot/loader32", pick_from_tar(proot_tar, "libexec/proot/loader32"), mode=0o700)
 
     # libtalloc — может быть симлинком (libtalloc.so.2 -> libtalloc.so.2.x.y.z)
     talloc_tar = extract_deb_member(deb_paths["libtalloc"][0], ("data/data/com.termux/files/usr/lib",))
@@ -333,7 +337,7 @@ def main() -> None:
 
     # --- ELF проверка ---
     print("[4/4] Проверка ELF (aarch64, 64-bit)")
-    for rel in ("bin/proot", "lib/libtalloc.so.2", "lib/libandroid-shmem.so", "server/opencode", "server/libopencode-crhandler.so"):
+    for rel in ("bin/proot", "libexec/proot/loader", "lib/libtalloc.so.2", "lib/libandroid-shmem.so", "server/opencode", "server/libopencode-crhandler.so"):
         check_elf(rel, (out_dir / rel).read_bytes())
         print(f"  [elf ok] {rel}")
 

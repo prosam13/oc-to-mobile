@@ -50,6 +50,9 @@
 
   <p class="hint">Каркас Этапа 1. Рантайм (bootstrap, proot, сервер) подключается на Этапе 2.</p>
 
+  <button id="pick" type="button" style="width:100%;padding:14px;margin:18px 0 10px;border:0;border-radius:10px;background:#58a6ff;color:#0d1117;font-size:15px;font-weight:600;">Выбрать папку проекта</button>
+  <div class="msg" id="picked">Папка не выбрана</div>
+
 <script>
   function info() {
     try { return JSON.parse(OCMobile.getInfo()); } catch (e) { return null; }
@@ -73,6 +76,24 @@
     try { OCMobile.log('bootstrap html loaded ' + JSON.stringify(info())); } catch (e) {}
     window.ocmSetState({ state: OCMobile.getState(), message: '' });
   }
+
+  // Результат выбора папки приходит асинхронно из MainActivity.
+  window.ocmOnFolderPicked = function (path, canWrite) {
+    const el = document.getElementById('picked');
+    el.textContent = path
+      ? path + (canWrite ? '  (запись разрешена)' : '  (только чтение)')
+      : 'Выбор отменён';
+  };
+  const pickBtn = document.getElementById('pick');
+  pickBtn.addEventListener('click', function () {
+    document.getElementById('picked').textContent = 'Открываю…';
+    try {
+      const r = OCMobile.pickFolder();
+      if (r) OCMobile.log('pickFolder sync result: ' + r);
+    } catch (e) {
+      document.getElementById('picked').textContent = 'Ошибка: ' + e;
+    }
+  });
 </script>
 </body>
 </html>

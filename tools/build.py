@@ -213,13 +213,28 @@ def staged_assets(with_runtime: bool) -> str | None:
     return out
 
 
+def staged_manifest(release: bool) -> str:
+    """Отладочная сборка остаётся debuggable (WebView CDP), релизная — нет."""
+    if not release:
+        return MANIFEST
+    with open(MANIFEST, encoding="utf-8") as f:
+        text = f.read()
+    stripped = text.replace('        android:debuggable="true"\n', "")
+    if stripped == text:
+        log("ВНИМАНИЕ: android:debuggable не найден в манифесте")
+    out = os.path.join(BUILD_DIR, "AndroidManifest.xml")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(stripped)
+    return out
+
+
 def link_resources(aapt2: str, android_jar: str, version_code: int, version_name: str,
-                   with_runtime: bool) -> None:
+                   with_runtime: bool, release: bool = False) -> None:
     cmd = [
         aapt2, "link",
         "-o", LINKED_APK,
         "-I", android_jar,
-        "--manifest", MANIFEST,
+        "--manifest", staged_manifest(release),
         "-R", RES_ZIP,
         "--java", GEN_DIR,
         "--min-sdk-version", "28",
@@ -356,7 +371,8 @@ def main(argv: list[str]) -> int:
     log("1/8 ресурсы")
     compile_resources(aapt2, android_jar)
     log("2/8 link")
-    link_resources(aapt2, android_jar, args.version_code, args.version_name, args.with_runtime)
+    link_resources(aapt2, android_jar, args.version_code, args.version_name,
+                   args.with_runtime, args.release)
     log("3/8 javac")
     compile_java(javac, android_jar)
     log("4/8 jar классов")

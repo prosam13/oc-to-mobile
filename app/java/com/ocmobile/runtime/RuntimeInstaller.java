@@ -123,6 +123,27 @@ public final class RuntimeInstaller {
             ZipExtract.copyAsset(assets, asset("bin/proot"), new File(paths.runtime, "proot"), null);
             ProcessUtil.executable(new File(paths.runtime, "proot"));
 
+            lastStage = "лоадер proot";
+            File prootLibexec = new File(paths.runtime, "libexec/proot");
+            if (!prootLibexec.isDirectory() && !prootLibexec.mkdirs()) {
+                lastError = "не удалось создать " + prootLibexec;
+                return lastError;
+            }
+            for (String loader : new String[]{"loader", "loader32"}) {
+                try {
+                    File dest = new File(prootLibexec, loader);
+                    ZipExtract.copyAsset(assets, asset("libexec/proot/" + loader), dest, null);
+                    ProcessUtil.executable(dest);
+                } catch (IOException e) {
+                    // без loader proot не стартует вообще, без loader32 — только 32-битные гости
+                    if ("loader".equals(loader)) {
+                        lastError = "в payload нет libexec/proot/loader — proot не запустится: " + e.getMessage();
+                        return lastError;
+                    }
+                    Log.w(TAG, "нет loader32 в payload: " + e.getMessage());
+                }
+            }
+
             lastStage = "библиотеки proot";
             String[] libs = {"libtalloc.so.2", "libandroid-shmem.so"};
             for (String lib : libs) {

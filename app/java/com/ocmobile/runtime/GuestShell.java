@@ -39,33 +39,40 @@ public final class GuestShell {
         StringBuilder s = new StringBuilder();
         s.append("#!/system/bin/sh\n");
         s.append("# Сгенерировано OC Mobile при запуске. Не редактировать — файл перезаписывается.\n");
+        s.append("# Рецепт сверен с рабочим tixyq/opencode-android (writeOcShell).\n");
+        s.append("B=$(dirname \"$0\")\n");
+        s.append("F='").append(paths.files.getAbsolutePath()).append("'\n");
         s.append("RT='").append(paths.runtime.getAbsolutePath()).append("'\n");
-        s.append("PREFIX='").append(paths.usr.getAbsolutePath()).append("'\n");
-        s.append("HOME_DIR='").append(paths.home.getAbsolutePath()).append("'\n");
-        s.append("ROOTFS='").append(paths.rootfs.getAbsolutePath()).append("'\n");
         s.append("GP='").append(GUEST_PREFIX).append("'\n");
         s.append("GH='").append(GUEST_HOME).append("'\n");
+        s.append("unset LD_PRELOAD\n");
         s.append("export PROOT_TMP_DIR='").append(paths.tmp.getAbsolutePath()).append("'\n");
-        s.append("export PROOT_NO_SECCOMP=1\n");
-        s.append("exec \"$RT/proot\" \\\n");
-        s.append("  --link2symlink \\\n");
-        s.append("  -0 \\\n");
-        s.append("  -r \"$ROOTFS\" \\\n");
-        s.append("  -b \"$PREFIX:$GP\" \\\n");
-        s.append("  -b \"$HOME_DIR:$GH\" \\\n");
-        s.append("  -b \"$RT:$RT\" \\\n");
-        s.append("  -b /dev -b /proc -b /sys -b /system -b /vendor -b /storage \\\n");
-        s.append("  -w \"$GH\" \\\n");
-        s.append("  --kill-on-exit \\\n");
-        s.append("  \"$GP/bin/env\" -i \\\n");
-        s.append("    HOME=\"$GH\" \\\n");
-        s.append("    PREFIX=\"$GP\" \\\n");
-        s.append("    PATH=\"$GP/bin\" \\\n");
-        s.append("    TMPDIR=\"$GP/tmp\" \\\n");
-        s.append("    LD_LIBRARY_PATH=\"$GP/lib\" \\\n");
-        s.append("    TERM=xterm-256color \\\n");
-        s.append("    LANG=en_US.UTF-8 \\\n");
-        s.append("    \"$GP/bin/sh\" -l -c \"$*\"\n");
+        s.append("export TMPDIR=\"$PROOT_TMP_DIR\"\n");
+        s.append("export PROOT_LOADER=\"$RT/libexec/proot/loader\"\n");
+        s.append("export PROOT_LOADER_32=\"$RT/libexec/proot/loader32\"\n");
+        s.append("export LD_LIBRARY_PATH=\"$RT:$F/usr/lib:$GP/lib\"\n");
+        s.append("export TERMUX_HUSHLOGIN=1\n");
+        s.append("if [ ! -x \"$F/usr/bin/login\" ] && [ ! -x \"$F/usr/bin/sh\" ]; then\n");
+        s.append("  echo \"oc-shell: userland не распакован ($F/usr)\" >&2\n");
+        s.append("  exec /system/bin/sh \"$@\"\n");
+        s.append("fi\n");
+        s.append("A=\"--kill-on-exit\"\n");
+        s.append("A=\"$A -b /system:/system -b /vendor:/vendor -b /apex:/apex\"\n");
+        s.append("A=\"$A -b /property_contexts:/property_contexts\"\n");
+        s.append("A=\"$A -b /storage:/storage\"\n");
+        s.append("if [ -f /linkerconfig/ld.config.txt ]; then\n");
+        s.append("  A=\"$A -b /linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt\"\n");
+        s.append("fi\n");
+        s.append("A=\"$A -b $F/usr:$GP -b $F/usr:/usr\"\n");
+        s.append("A=\"$A -b $F/home:$GH -b $F/home:/home\"\n");
+        s.append("A=\"$A -b $F/tmp:/tmp -b $RT:$RT\"\n");
+        s.append("for d in bin etc lib share tmp var; do A=\"$A -b $F/usr/$d:/$d\"; done\n");
+        s.append("for d in dev proc sys; do A=\"$A -b /$d:/$d\"; done\n");
+        s.append("P=\"$RT/proot\"\n");
+        s.append("if [ $# -gt 0 ]; then\n");
+        s.append("  exec \"$P\" $A -r \"$F\" -w \"$GH\" \"$GP/bin/sh\" -l -c \"$*\"\n");
+        s.append("fi\n");
+        s.append("exec \"$P\" $A -r \"$F\" -w \"$GH\" \"$GP/bin/login\"\n");
 
         File file = new File(paths.runtime, SCRIPT);
         FileOutputStream out = new FileOutputStream(file, false);
@@ -80,18 +87,14 @@ public final class GuestShell {
         return file;
     }
 
-    /** Скелет rootfs с точками монтирования — создаётся один раз при установке. */
+    /**
+     * Больше не нужен: корнем гостя служит сам каталог files (как в рабочем референсе),
+     * поэтому точки монтирования уже существуют. Оставлено ради обратной совместимости
+     * с RuntimeInstaller и проверки, что базовая раскладка на месте.
+     */
     public static void ensureRootfs(Paths paths) throws IOException {
-        String[] dirs = {
-                "", "dev", "proc", "sys", "tmp", "system", "vendor", "storage",
-                "data", "data/data", "data/data/com.termux", "data/data/com.termux/files",
-                "data/data/com.termux/files/usr", "data/data/com.termux/files/home",
-        };
-        for (String d : dirs) {
-            File f = d.isEmpty() ? paths.rootfs : new File(paths.rootfs, d);
-            if (!f.isDirectory() && !f.mkdirs() && !f.isDirectory()) {
-                throw new IOException("не создаётся точка монтирования " + f);
-            }
+        if (!paths.usr.isDirectory() || !paths.home.isDirectory() || !paths.tmp.isDirectory()) {
+            throw new IOException("неполная раскладка files/: " + paths.files);
         }
     }
 

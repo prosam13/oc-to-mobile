@@ -109,21 +109,25 @@ public final class ServerProcess {
     }
 
     private String tryStart(File binary, int chosenPort, String password, String shell) throws IOException {
+        writeServiceJson(chosenPort, password);
+
         List<String> cmd = new ArrayList<String>();
         cmd.add(binary.getAbsolutePath());
         cmd.add("serve");
-        cmd.add("--hostname");
-        cmd.add("127.0.0.1");
+        // --service заставляет 2.1.4 брать hostname/port/password из service.json
+        // и работать без интерактивного TUI (рецепт рабочего референса).
+        cmd.add("--service");
         cmd.add("--port");
         cmd.add(String.valueOf(chosenPort));
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(paths.home);
         pb.redirectErrorStream(true);
+        // окружение НЕ очищаем: bionic/Bun рассчитывают на унаследованные ANDROID_*
         Map<String, String> env = pb.environment();
-        env.clear();
         env.put("HOME", paths.home.getAbsolutePath());
         env.put("TMPDIR", paths.tmp.getAbsolutePath());
+        env.put("PREFIX", paths.files.getAbsolutePath());
         env.put("XDG_CONFIG_HOME", new File(paths.home, ".config").getAbsolutePath());
         env.put("XDG_DATA_HOME", new File(paths.home, ".local/share").getAbsolutePath());
         env.put("PATH", paths.usr.getAbsolutePath() + "/bin:/system/bin:/system/xbin");
@@ -131,6 +135,10 @@ public final class ServerProcess {
         env.put("OPENCODE_SERVER_PASSWORD", password);
         env.put("LANG", "en_US.UTF-8");
         env.put("TERM", "xterm-256color");
+        File terminfo = new File(paths.usr, "share/terminfo");
+        if (terminfo.isDirectory()) {
+            env.put("TERMINFO", terminfo.getAbsolutePath());
+        }
 
         StringBuilder libPath = new StringBuilder(binary.getParentFile().getAbsolutePath());
         libPath.append(':').append(paths.usr.getAbsolutePath()).append("/lib");
@@ -161,6 +169,34 @@ public final class ServerProcess {
         }
         Log.i(TAG, "сервер запущен: pid=" + pid + ", порт " + chosenPort);
         return info;
+    }
+
+    /**
+     * service.json — при `serve --service` сервер берёт отсюда hostname, port и пароль.
+     * Пишем при каждом старте: порт динамический.
+     */
+    private void writeServiceJson(int chosenPort, String password) throws IOException {
+        File cfgDir = new File(paths.home, ".config/opencode");
+        if (!cfgDir.isDirectory() && !cfgDir.mkdirs()) {
+            throw new IOException("не создаётся " + cfgDir);
+        }
+        String origin = "http://127.0.0.1:" + chosenPort;
+        String json = "{\"hostname\":\"127.0.0.1\",\"port\":" + chosenPort
+                + ",\"password\":\"" + password + "\""
+                + ",\"cors\":[\"" + origin + "\"]}\n";
+        File file = new File(cfgDir, "service.json");
+        FileOutputStream out = new FileOutputStream(file, false);
+        try {
+            out.write(json.getBytes("UTF-8"));
+            out.flush();
+        } finally {
+            SessionStore.close(out);
+        }
+        file.setReadable(false, false);
+        file.setReadable(true, true);
+        file.setWritable(false, false);
+        file.setWritable(true, true);
+        Log.i(TAG, "service.json: порт " + chosenPort + ", " + file);
     }
 
     private File resolveBinary() {
