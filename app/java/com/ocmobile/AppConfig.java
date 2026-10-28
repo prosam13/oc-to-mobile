@@ -32,5 +32,17 @@ public final class AppConfig {
     /** Ключ prefs: сколько раз подряд сервер не поднялся (для самолечения). */
     public static final String PREF_FAST_FAILURES = "fast_failures";
 
+    /** URL манифеста обновлений (пусто = автопроверка выключена). */
+    public static final String UPDATE_MANIFEST_URL = "";
+
+    /** Ключ prefs: переопределение URL манифеста (для тестов). */
+    public static final String PREF_UPDATE_URL = "update_url";
+
+    /** Ключ prefs: время последней проверки обновлений (epoch ms). */
+    public static final String PREF_UPDATE_CHECKED_AT = "update_checked_at";
+
+    /** Ключ prefs: отладочный откат обновления при следующем старте (только для тестов). */
+    public static final String PREF_ROLLBACK_DEBUG = "rollback_update";
+
     private AppConfig() {}
 }

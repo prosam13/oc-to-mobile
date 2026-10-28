@@ -134,7 +134,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         if (intent == null) {
             return;
         }
-        if (intent.hasExtra(RuntimeService.EXTRA_SERVER) || intent.hasExtra("user") || intent.hasExtra("pass")) {
+        if (intent.hasExtra(RuntimeService.EXTRA_SERVER) || intent.hasExtra("user")
+                || intent.hasExtra("pass") || intent.hasExtra("updateUrl")
+                || intent.hasExtra("rollbackUpdate")) {
             android.content.SharedPreferences.Editor e = getSharedPreferences("ocm", MODE_PRIVATE).edit();
             if (intent.hasExtra(RuntimeService.EXTRA_SERVER)) {
                 String url = intent.getStringExtra(RuntimeService.EXTRA_SERVER);
@@ -145,6 +147,15 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
             if (intent.hasExtra("pass")) {
                 e.putString(AppConfig.PREF_SERVER_PASS, intent.getStringExtra("pass"));
+            }
+            // Этап 6: отладочный URL манифеста обновлений; сбрасываем «проверено 24 ч»,
+            // чтобы тестовый прогон проверял всегда.
+            if (intent.hasExtra("updateUrl")) {
+                e.putString(AppConfig.PREF_UPDATE_URL, intent.getStringExtra("updateUrl"));
+                e.putInt(AppConfig.PREF_UPDATE_CHECKED_AT, 0);
+            }
+            if (intent.hasExtra("rollbackUpdate")) {
+                e.putBoolean(AppConfig.PREF_ROLLBACK_DEBUG, true);
             }
             e.apply();
         }

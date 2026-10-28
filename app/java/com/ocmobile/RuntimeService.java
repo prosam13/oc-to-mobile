@@ -45,6 +45,7 @@ public class RuntimeService extends Service {
     private static final int MAX_FAST_FAILURES = 3;
 
     private volatile boolean bootstrapping = false;
+    private volatile boolean appliedThisRun = false;
     private Thread worker;
     private ServerProcess server;
     private EventStream events;
@@ -96,7 +97,21 @@ public class RuntimeService extends Service {
 
     private void bootstrap() {
         RuntimeBus bus = RuntimeBus.get();
+        appliedThisRun = false;
         try {
+            // Этап 6: применяем подготовленное ранее обновление до всего остального.
+            Paths pathsAtStart = new Paths(getFilesDir());
+            if (prefs().getBoolean(AppConfig.PREF_ROLLBACK_DEBUG, false)) {
+                prefs().edit().putBoolean(AppConfig.PREF_ROLLBACK_DEBUG, false).apply();
+                Log.i(TAG, "update: отладочный откат по запросу из intent");
+                com.ocmobile.runtime.AppUpdater.rollback(pathsAtStart);
+            }
+            if (com.ocmobile.runtime.AppUpdater.apply(pathsAtStart)) {
+                appliedThisRun = true;
+                Log.i(TAG, "update: применено при старте, версия "
+                        + com.ocmobile.runtime.AppUpdater.appliedVersion(pathsAtStart));
+            }
+
             String dev = prefs().getString(AppConfig.PREF_DEV_SERVER, "");
             if (dev != null && !dev.isEmpty()) {
                 // Отладочный режим: UI смотрит на внешний сервер (aarch64-бинарник в эмуляторе не живёт).
@@ -109,6 +124,7 @@ public class RuntimeService extends Service {
                 prefs().edit().putString(AppConfig.PREF_SERVER_BASE, stripSlash(dev)).apply();
                 startEventStream(dev, devPass);
                 bus.publish(RuntimeBus.State.READY, "внешний сервер: " + dev, dev);
+                maybeCheckUpdates(new Paths(getFilesDir()), true);
                 return;
             }
 
@@ -153,10 +169,24 @@ public class RuntimeService extends Service {
                 }
             });
             String info = server.start(password, shell.getAbsolutePath());
+            if (info == null && appliedThisRun) {
+                // Этап 6: после обновления сервер не поднялся — откат и одна повторная попытка.
+                Log.w(TAG, "update: сервер не поднялся после обновления, откатываю");
+                com.ocmobile.runtime.AppUpdater.rollback(paths);
+                appliedThisRun = false;
+                Log.i(TAG, "update: повторная попытка старта после отката");
+                server = new ServerProcess(paths, new ServerProcess.LogListener() {
+                    @Override
+                    public void onLog(String line) {
+                    }
+                });
+                info = server.start(password, shell.getAbsolutePath());
+            }
             if (info == null) {
-                String tail = ProcessUtil.tail(server.logFile(), 40, 4000);
+                String tail = server.logFile() == null ? "" : ProcessUtil.tail(server.logFile(), 40, 4000);
                 registerFailure(bus, "Сервер не запустился за "
-                        + (AppConfig.READY_TIMEOUT_MS / 1000) + " с.\n\nЛог (" + server.logFile() + "):\n" + tail);
+                        + (AppConfig.READY_TIMEOUT_MS / 1000) + " с.\n\nЛог ("
+                        + (server.logFile() == null ? "-" : server.logFile()) + "):\n" + tail);
                 return;
             }
 
@@ -172,6 +202,7 @@ public class RuntimeService extends Service {
             String url = "http://127.0.0.1:" + port + "/";
             startEventStream("http://127.0.0.1:" + port, password);
             bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
+            maybeCheckUpdates(paths, false);
             updateNotification("Сервер работает (порт " + port + ")");
             Log.i(TAG, "runtime ready: " + url + (selfTest.ok ? "" : " (shell без proot)"));
         } catch (Throwable t) {
@@ -180,6 +211,58 @@ public class RuntimeService extends Service {
         } finally {
             bootstrapping = false;
         }
+    }
+
+    /**
+     * Этап 6: фоновая проверка обновлений (раз в 24 часа; из intent — всегда).
+     * Только скачивает и готовит .staged — применение происходит при следующем старте.
+     */
+    private void maybeCheckUpdates(final Paths paths, final boolean fromIntent) {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String url = prefs().getString(AppConfig.PREF_UPDATE_URL, "");
+                    if (url == null || url.isEmpty()) {
+                        url = AppConfig.UPDATE_MANIFEST_URL;
+                    }
+                    if (url == null || url.isEmpty()) {
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    long checkedAt = prefs().getInt(AppConfig.PREF_UPDATE_CHECKED_AT, 0) * 1000L;
+                    if (!fromIntent && checkedAt > 0 && now - checkedAt < 24L * 60 * 60 * 1000) {
+                        Log.i(TAG, "update: проверка выполнялась менее 24 ч назад, пропускаю");
+                        return;
+                    }
+                    com.ocmobile.runtime.AppUpdater.Manifest m = com.ocmobile.runtime.AppUpdater.fetch(url);
+                    prefs().edit()
+                            .putInt(AppConfig.PREF_UPDATE_CHECKED_AT,
+                                    (int) (System.currentTimeMillis() / 1000L))
+                            .apply();
+                    if (m == null) {
+                        Log.w(TAG, "update: манифест не получен, проверка прервана");
+                        return;
+                    }
+                    String applied = com.ocmobile.runtime.AppUpdater.appliedVersion(paths);
+                    if (m.version != null && m.version.equals(applied)) {
+                        Log.i(TAG, "update: версия " + m.version + " уже применена");
+                        return;
+                    }
+                    boolean ok = com.ocmobile.runtime.AppUpdater.stage(paths, m, null);
+                    if (ok) {
+                        Log.i(TAG, "update: готово к применению при следующем запуске (version "
+                                + m.version + ")");
+                    } else {
+                        Log.w(TAG, "update: подготовка обновления не удалась");
+                    }
+                } catch (Throwable t2) {
+                    Log.w(TAG, "update: проверка обновлений упала: " + t2);
+                }
+            }
+        }, "ocm-update-check");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Запускает подписку на события сервера (SSE) — уведомления о запросах разрешения. */

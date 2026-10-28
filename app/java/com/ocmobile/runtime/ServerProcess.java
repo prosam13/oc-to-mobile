@@ -200,11 +200,9 @@ public final class ServerProcess {
     }
 
     private File resolveBinary() {
-        File staged = new File(paths.staged, BINARY);
-        if (staged.isFile()) {
-            Log.i(TAG, "используется подготовленный (staged) бинарник: " + staged);
-            return staged;
-        }
+        // Никогда не запускаем бинарник прямо из .staged: подготовленное обновление
+        // сначала применяется AppUpdater.apply() при старте сервиса (иначе не будет
+        // ни бэкапа, ни возможности откатиться).
         File installed = new File(paths.runtime, BINARY);
         if (installed.isFile()) {
             return installed;
