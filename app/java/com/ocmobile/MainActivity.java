@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
+import android.webkit.HttpAuthHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -54,14 +55,36 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     private void handleIntent(Intent intent) {
-        if (intent != null && intent.hasExtra(RuntimeService.EXTRA_SERVER)) {
-            String url = intent.getStringExtra(RuntimeService.EXTRA_SERVER);
-            getSharedPreferences("ocm", MODE_PRIVATE).edit()
-                    .putString(AppConfig.PREF_DEV_SERVER, url == null ? "" : url).apply();
-            if (url != null && !url.isEmpty()) {
-                loadServer(url);
-            }
+        if (intent == null) {
+            return;
         }
+        if (intent.hasExtra(RuntimeService.EXTRA_SERVER) || intent.hasExtra("user") || intent.hasExtra("pass")) {
+            android.content.SharedPreferences.Editor e = getSharedPreferences("ocm", MODE_PRIVATE).edit();
+            if (intent.hasExtra(RuntimeService.EXTRA_SERVER)) {
+                String url = intent.getStringExtra(RuntimeService.EXTRA_SERVER);
+                e.putString(AppConfig.PREF_DEV_SERVER, url == null ? "" : url);
+            }
+            if (intent.hasExtra("user")) {
+                e.putString(AppConfig.PREF_SERVER_USER, intent.getStringExtra("user"));
+            }
+            if (intent.hasExtra("pass")) {
+                e.putString(AppConfig.PREF_SERVER_PASS, intent.getStringExtra("pass"));
+            }
+            e.apply();
+        }
+        String url = getSharedPreferences("ocm", MODE_PRIVATE).getString(AppConfig.PREF_DEV_SERVER, "");
+        if (url != null && !url.isEmpty()) {
+            loadServer(url);
+        }
+    }
+
+    private String serverUser() {
+        String u = getSharedPreferences("ocm", MODE_PRIVATE).getString(AppConfig.PREF_SERVER_USER, null);
+        return u == null || u.isEmpty() ? AppConfig.DEFAULT_SERVER_USER : u;
+    }
+
+    private String serverPassword() {
+        return getSharedPreferences("ocm", MODE_PRIVATE).getString(AppConfig.PREF_SERVER_PASS, "");
     }
 
     @SuppressWarnings({"SetJavaScriptEnabled", "deprecation"})
@@ -86,6 +109,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 progress.setProgress(newProgress);
                 progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
             }
+
+            @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage msg) {
+                Log.i(TAG, "[console:" + msg.messageLevel() + "] " + msg.message()
+                        + " @" + msg.sourceId() + ":" + msg.lineNumber());
+                return false;
+            }
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -94,12 +124,34 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
 
             @Override
+            public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+                String user = serverUser();
+                String pass = serverPassword();
+                Log.i(TAG, "http auth required host=" + host + " realm=" + realm + " user=" + user
+                        + " passSet=" + (pass != null && !pass.isEmpty()));
+                if (pass != null && !pass.isEmpty()) {
+                    handler.proceed(user, pass);
+                } else {
+                    handler.cancel();
+                    showStatus("Сервер требует пароль (host=" + host + "). Задайте: adb shell am start "
+                            + "-n com.ocmobile/.MainActivity -e pass <пароль>");
+                }
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (BOOTSTRAP_URL.equals(url)) {
                     bootstrapLoaded = true;
                     evaluateBootstrapState();
+                    return;
                 }
+                Log.i(TAG, "page finished: " + url);
+                view.evaluateJavascript(
+                        "(function(){try{OCMobile.log('ui loaded title='+document.title+' url='+location.href"
+                                + "+' text='+(document.body?document.body.innerText.trim().length:0)"
+                                + "+' nodes='+(document.body?document.body.querySelectorAll('*').length:0)"
+                                + "+' sw='+(!!navigator.serviceWorker));}catch(e){OCMobile.log('probe failed '+e);}})()", null);
             }
 
             @Override

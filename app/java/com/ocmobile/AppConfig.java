@@ -14,6 +14,11 @@ public final class AppConfig {
     /** Ключ prefs: внешний сервер для отладки на эмуляторе (x86_64 не запускает aarch64-бинарник). */
     public static final String PREF_DEV_SERVER = "dev_server_url";
 
+    /** Ключ prefs: логин/пароль Basic-авторизации сервера (по умолчанию opencode / пароль из SessionStore). */
+    public static final String PREF_SERVER_USER = "server_user";
+    public static final String PREF_SERVER_PASS = "server_pass";
+    public static final String DEFAULT_SERVER_USER = "opencode";
+
     /** Ключ prefs: порт последнего успешного запуска. */
     public static final String PREF_LAST_PORT = "last_port";
 
