@@ -30,6 +30,66 @@ public final class HttpProbe {
         return "opencode";
     }
 
+    /** Base64 для заголовка Authorization (без переносов строк). */
+    public static String basic(String user, String password) {
+        String pair = user + ":" + (password == null ? "" : password);
+        return Base64.encodeToString(pair.getBytes(UTF8), Base64.NO_WRAP);
+    }
+
+    /**
+     * Ответ на запрос разрешения: POST /api/session/{sid}/permission/{rid}/reply
+     * с телом {"decision":"once|always|reject"}. Возвращает HTTP-код (204 — успех, -1 — сеть).
+     */
+    public static int reply(int port, String password, String sessionId, String requestId,
+                            String decision) {
+        return replyUrl("http://127.0.0.1:" + port, password, sessionId, requestId, decision);
+    }
+
+    /**
+     * То же, но с явным базовым URL: в режиме отладки сервер живёт не на 127.0.0.1,
+     * а на внешнем хосте (например {@code http://10.0.2.2:4300}).
+     */
+    public static int replyUrl(String baseUrl, String password, String sessionId, String requestId,
+                               String decision) {
+        HttpURLConnection c = null;
+        try {
+            String base = baseUrl.endsWith("/")
+                    ? baseUrl.substring(0, baseUrl.length() - 1)
+                    : baseUrl;
+            URL url = new URL(base + "/api/session/"
+                    + encode(sessionId) + "/permission/" + encode(requestId) + "/reply");
+            c = (HttpURLConnection) url.openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            c.setRequestProperty("Accept", "application/json");
+            if (password != null && !password.isEmpty()) {
+                c.setRequestProperty("Authorization", "Basic " + basic(user(), password));
+            }
+            String body = "{\"decision\":\"" + decision + "\"}";
+            c.getOutputStream().write(body.getBytes(UTF8));
+            c.getOutputStream().flush();
+            return c.getResponseCode();
+        } catch (IOException e) {
+            Log.w(TAG, "permission reply: " + e);
+            return -1;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    private static String encode(String s) {
+        try {
+            return java.net.URLEncoder.encode(s == null ? "" : s, "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return s == null ? "" : s;
+        }
+    }
+
     /**
      * Одна попытка. Возвращает тело ответа при 200, иначе null.
      */

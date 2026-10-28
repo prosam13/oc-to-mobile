@@ -148,6 +148,26 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
             e.apply();
         }
+        String dbg = intent.getStringExtra("debugPermission");
+        if ("1".equals(dbg) || "true".equals(dbg)) {
+            Notify.permission(this, "per_test", "ses_test", "bash", "rm -rf build/ && echo hello");
+            // Отладка приёмника: решение из uid приложения — тот же путь, что у PendingIntent кнопки.
+            String pressed = intent.getStringExtra("debugDecision");
+            if (pressed != null && !pressed.isEmpty()) {
+                final Intent dec = new Intent(Notify.ACTION_DECISION)
+                        .setPackage(getPackageName())
+                        .putExtra(Notify.EXTRA_DECISION, pressed)
+                        .putExtra(Notify.EXTRA_SESSION, "ses_test")
+                        .putExtra(Notify.EXTRA_REQUEST, "per_test");
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(3000);
+                    } catch (InterruptedException ignored) {
+                    }
+                    sendBroadcast(dec);
+                }, "ocm-debug-press").start();
+            }
+        }
         String url = getSharedPreferences("ocm", MODE_PRIVATE).getString(AppConfig.PREF_DEV_SERVER, "");
         if (url != null && !url.isEmpty()) {
             loadServer(url);

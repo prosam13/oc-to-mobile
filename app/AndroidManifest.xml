@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="false"
@@ -41,5 +42,13 @@
         <service
             android:name=".RuntimeService"
             android:exported="false" />
+
+        <receiver
+            android:name=".PermissionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.ocmobile.DECISION" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

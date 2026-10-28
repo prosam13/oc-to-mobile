@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
+import com.ocmobile.runtime.EventStream;
 import com.ocmobile.runtime.GuestShell;
 import com.ocmobile.runtime.HttpProbe;
 import com.ocmobile.runtime.Paths;
@@ -46,6 +47,7 @@ public class RuntimeService extends Service {
     private volatile boolean bootstrapping = false;
     private Thread worker;
     private ServerProcess server;
+    private EventStream events;
 
     public static void start(Context context) {
         Intent i = new Intent(context, RuntimeService.class).setAction(ACTION_START);
@@ -63,6 +65,7 @@ public class RuntimeService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        Notify.ensureChannels(this);
         createChannel();
         startForeground(NOTIFICATION_ID, buildNotification("Подготовка рантайма…"));
         RuntimeBus.get().publish(RuntimeBus.State.PREPARING, "Подготовка рантайма…", null);
@@ -98,6 +101,13 @@ public class RuntimeService extends Service {
             if (dev != null && !dev.isEmpty()) {
                 // Отладочный режим: UI смотрит на внешний сервер (aarch64-бинарник в эмуляторе не живёт).
                 Log.i(TAG, "dev server: " + dev);
+                String devPass = prefs().getString(AppConfig.PREF_SERVER_PASS, "");
+                int devPort = devPort(dev);
+                if (devPort > 0) {
+                    prefs().edit().putInt(AppConfig.PREF_LAST_PORT, devPort).apply();
+                }
+                prefs().edit().putString(AppConfig.PREF_SERVER_BASE, stripSlash(dev)).apply();
+                startEventStream(dev, devPass);
                 bus.publish(RuntimeBus.State.READY, "внешний сервер: " + dev, dev);
                 return;
             }
@@ -155,10 +165,12 @@ public class RuntimeService extends Service {
                     .putString(AppConfig.PREF_SERVER_USER, HttpProbe.user())
                     .putString(AppConfig.PREF_SERVER_PASS, password)
                     .putInt(AppConfig.PREF_LAST_PORT, port)
+                    .putString(AppConfig.PREF_SERVER_BASE, "http://127.0.0.1:" + port)
                     .putInt(AppConfig.PREF_FAST_FAILURES, 0)
                     .apply();
 
             String url = "http://127.0.0.1:" + port + "/";
+            startEventStream("http://127.0.0.1:" + port, password);
             bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
             updateNotification("Сервер работает (порт " + port + ")");
             Log.i(TAG, "runtime ready: " + url + (selfTest.ok ? "" : " (shell без proot)"));
@@ -168,6 +180,64 @@ public class RuntimeService extends Service {
         } finally {
             bootstrapping = false;
         }
+    }
+
+    /** Запускает подписку на события сервера (SSE) — уведомления о запросах разрешения. */
+    private void startEventStream(String baseUrl, String password) {
+        EventStream old = events;
+        if (old != null) {
+            old.stop();
+            events = null;
+        }
+        if (baseUrl == null || baseUrl.isEmpty()) {
+            return;
+        }
+        events = new EventStream(baseUrl, HttpProbe.user(), password);
+        events.start(new EventStream.Listener() {
+            @Override
+            public void onEvent(String type, String dataJson) {
+                if ("permission.asked".equals(type)) {
+                    String id = com.ocmobile.runtime.Json.str(dataJson, "id");
+                    String sid = com.ocmobile.runtime.Json.str(dataJson, "sessionID");
+                    String action = com.ocmobile.runtime.Json.str(dataJson, "action");
+                    String msg = com.ocmobile.runtime.Json.str(dataJson, "message");
+                    Notify.permission(RuntimeService.this, id, sid, action, msg);
+                } else if ("permission.replied".equals(type)) {
+                    // сервер отдаёт requestID (у некоторых версий — id); снимаем по любому из них
+                    String rid = com.ocmobile.runtime.Json.str(dataJson, "requestID");
+                    if (rid == null || rid.isEmpty()) {
+                        rid = com.ocmobile.runtime.Json.str(dataJson, "id");
+                    }
+                    Notify.cancelPermission(RuntimeService.this, rid);
+                } else {
+                    Log.d(TAG, "event: " + type);
+                }
+            }
+
+            @Override
+            public void onConnected(boolean connected) {
+                if (!connected) {
+                    Log.d(TAG, "event stream потерян, будет переподключение");
+                }
+            }
+        });
+    }
+
+    /** Порт из dev-URL (например http://10.0.2.2:4199) или 0. */
+    private static int devPort(String url) {
+        try {
+            return new java.net.URL(url).getPort();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Убирает завершающий слэш, чтобы базовый URL склеивался с путями API. */
+    private static String stripSlash(String url) {
+        if (url == null) {
+            return "";
+        }
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     private void publish(RuntimeBus bus, RuntimeBus.State state, String message) {
@@ -246,6 +316,11 @@ public class RuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        EventStream es = events;
+        events = null;
+        if (es != null) {
+            es.stop();
+        }
         if (server != null) {
             server.stop();
             server = null;

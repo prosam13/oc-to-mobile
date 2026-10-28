@@ -22,6 +22,13 @@ public final class AppConfig {
     /** Ключ prefs: порт последнего успешного запуска. */
     public static final String PREF_LAST_PORT = "last_port";
 
+    /**
+     * Ключ prefs: базовый URL активного сервера (например {@code http://127.0.0.1:4199}
+     * или {@code http://10.0.2.2:4300} в режиме отладки). По нему фоновые компоненты
+     * (ответ на запрос разрешения) находят сервер, не угадывая хост.
+     */
+    public static final String PREF_SERVER_BASE = "server_base";
+
     /** Ключ prefs: сколько раз подряд сервер не поднялся (для самолечения). */
     public static final String PREF_FAST_FAILURES = "fast_failures";
 
