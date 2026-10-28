@@ -3,112 +3,849 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>OC Mobile</title>
 <style>
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 20px; padding: 28px;
-    background: #0d1117; color: #e6edf3;
-    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+  :root {
+    color-scheme: dark;
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1b222c;
+    --line: #21262d;
+    --line-2: #30363d;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --dim: #6e7681;
+    --accent: #58a6ff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --err: #f85149;
+    --mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
   }
-  .logo { width: 68px; height: 68px; border-radius: 18px; background: #161b22;
-          border: 1px solid #21262d; display: grid; place-items: center;
-          font-weight: 600; font-size: 22px; letter-spacing: .5px; color: #58a6ff; }
-  h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: .2px; }
-  .sub { margin: -12px 0 0; color: #8b949e; font-size: 13px; }
-  .card { width: 100%; max-width: 460px; background: #161b22; border: 1px solid #21262d;
-          border-radius: 14px; padding: 16px 18px; }
-  .row { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; font-size: 13px; }
-  .row span:first-child { color: #8b949e; }
-  .row span:last-child { text-align: right; word-break: break-all; }
-  #state { font-weight: 600; }
-  #state.FAILED { color: #f85149; }
-  #state.READY { color: #3fb950; }
-  #state.PREPARING, #state.STARTING { color: #d29922; }
-  .msg { margin-top: 12px; padding-top: 12px; border-top: 1px solid #21262d;
-         color: #8b949e; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
-  .hint { color: #6e7681; font-size: 11.5px; max-width: 460px; text-align: center; }
-  code { background: #161b22; border: 1px solid #21262d; border-radius: 5px;
-         padding: 1px 5px; font-size: 11.5px; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html { background: var(--bg); }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--fg);
+    font: 15px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+  }
+  body.lock { overflow: hidden; }
+
+  /* ── фон: мягкое свечение + сетка, только сверху ───────────────────────── */
+  .backdrop {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 58% at 50% -12%, rgba(88, 166, 255, .15), transparent 62%),
+      radial-gradient(90% 50% at 105% 6%, rgba(63, 185, 80, .06), transparent 60%);
+  }
+  .backdrop::after {
+    content: ""; position: absolute; inset: 0; opacity: .55;
+    background-image:
+      linear-gradient(to right, rgba(230, 237, 243, .045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(230, 237, 243, .045) 1px, transparent 1px);
+    background-size: 26px 26px;
+    -webkit-mask-image: radial-gradient(78% 52% at 50% 0%, #000 0%, transparent 78%);
+    mask-image: radial-gradient(78% 52% at 50% 0%, #000 0%, transparent 78%);
+  }
+
+  .shell {
+    position: relative; z-index: 1;
+    width: 100%; max-width: 430px; margin: 0 auto;
+    min-height: 100vh; min-height: 100dvh;
+    padding: calc(26px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    display: grid; align-content: center; gap: 14px;
+  }
+
+  /* ── шапка ─────────────────────────────────────────────────────────────── */
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 52px; height: 52px; flex: 0 0 auto;
+    border-radius: 15px;
+    display: grid; place-items: center;
+    background: linear-gradient(160deg, #1d2634, #12171f);
+    border: 1px solid #2b333d;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 12px 28px -18px rgba(88, 166, 255, .9);
+    color: var(--accent);
+    font-size: 17px; font-weight: 700; letter-spacing: .6px;
+  }
+  .brand h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .2px; line-height: 1.2; }
+  .brand p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+
+  /* ── карточки ──────────────────────────────────────────────────────────── */
+  .card {
+    background: linear-gradient(180deg, var(--surface), #141a21);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 15px 16px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 20px 34px -28px #000;
+    animation: rise .38s cubic-bezier(.22, .7, .3, 1) both;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* ── состояние ─────────────────────────────────────────────────────────── */
+  .statehead {
+    display: flex; align-items: center; gap: 9px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line);
+  }
+  .dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--muted); }
+  .statehead[data-state="PREPARING"] .dot,
+  .statehead[data-state="STARTING"] .dot { background: var(--warn); animation: pulse 1.7s ease-in-out infinite; }
+  .statehead[data-state="READY"] .dot { background: var(--ok); }
+  .statehead[data-state="FAILED"] .dot { background: var(--err); }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(210, 153, 34, .45); }
+    50% { opacity: .55; box-shadow: 0 0 0 5px rgba(210, 153, 34, 0); }
+  }
+  .state-label { font-size: 15px; font-weight: 600; letter-spacing: .1px; }
+  .state-code {
+    margin-left: auto;
+    font: 11px/1 var(--mono); letter-spacing: .7px;
+    color: var(--dim);
+    background: #11161d; border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 7px;
+  }
+
+  .bar { height: 3px; margin: 12px 0 0; border-radius: 99px; background: #1c232c; overflow: hidden; display: none; }
+  .bar.on { display: block; }
+  .bar.on::after {
+    content: ""; display: block; width: 40%; height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: slide 1.6s cubic-bezier(.5, 0, .5, 1) infinite;
+  }
+  @keyframes slide { from { transform: translateX(-110%); } to { transform: translateX(280%); } }
+
+  .rows { margin: 13px 0 0; display: grid; gap: 7px; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: 13px; }
+  .row span:first-child { color: var(--muted); flex: 0 0 auto; }
+  .row span:last-child { text-align: right; color: #cfd8e3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+  .msg {
+    margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 12.5px; line-height: 1.5;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+
+  .sec-title {
+    margin: 0 0 10px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: .9px; text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  .path {
+    display: flex; gap: 7px; align-items: flex-start;
+    margin-top: 11px;
+    font: 12px/1.5 var(--mono);
+    color: #cfd8e3;
+    overflow-wrap: anywhere; word-break: break-all;
+  }
+  .path::before { content: "›"; flex: 0 0 auto; color: var(--accent); }
+  .path.empty { color: var(--dim); }
+  .path.empty::before { color: var(--dim); }
+
+  /* ── кнопки ────────────────────────────────────────────────────────────── */
+  button {
+    font: inherit; color: inherit; background: none; border: 0; padding: 0 16px;
+    min-height: 48px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: pointer; touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+    transition: transform .1s ease, background .16s ease, border-color .16s ease, color .16s ease, opacity .16s ease;
+  }
+  button:active:not(:disabled) { transform: scale(.985); }
+  button:disabled { opacity: .65; cursor: default; }
+  .btn { width: 100%; font-size: 15px; font-weight: 600; }
+  .btn-primary { background: var(--accent); color: #08131f; box-shadow: 0 16px 28px -20px rgba(88, 166, 255, .95); }
+  .btn-secondary { background: var(--surface-2); color: var(--fg); border: 1px solid var(--line-2); }
+  .btn-quiet { background: transparent; color: var(--muted); border: 1px solid var(--line); font-size: 14px; font-weight: 500; }
+
+  .btn-stack { display: grid; gap: 9px; margin-top: 14px; }
+
+  /* ── уведомления (обычный экран) ───────────────────────────────────────── */
+  .notif {
+    padding: 13px 14px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(210, 153, 34, .12), rgba(210, 153, 34, .04));
+    border: 1px solid rgba(210, 153, 34, .3);
+    color: #e3c07a;
+    font-size: 13px; line-height: 1.45;
+  }
+  .notif b { display: block; margin-bottom: 3px; color: #f0d08a; font-weight: 600; }
+  .notif .btn { margin-top: 11px; }
+
+  /* ── ошибка ────────────────────────────────────────────────────────────── */
+  .fail {
+    border-color: rgba(248, 81, 73, .32);
+    background: linear-gradient(180deg, rgba(248, 81, 73, .09), #141a21 46%);
+  }
+  .failhead { display: flex; gap: 11px; align-items: flex-start; }
+  .failicon {
+    width: 30px; height: 30px; flex: 0 0 auto;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(248, 81, 73, .14);
+    border: 1px solid rgba(248, 81, 73, .42);
+    color: #ff8f88; font-size: 15px; font-weight: 700;
+  }
+  .fail h2 { margin: 0; font-size: 16.5px; font-weight: 650; letter-spacing: .15px; line-height: 1.3; }
+  .failsub { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+
+  .meta {
+    margin: 11px 0 0;
+    font: 11.5px/1.5 var(--mono);
+    color: var(--dim);
+    overflow-wrap: anywhere;
+  }
+
+  .errlog {
+    margin: 12px 0 0;
+    max-height: 38vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px;
+    border-radius: 11px;
+    background: #0b0f14;
+    border: 1px solid #262d36;
+    font: 12.5px/1.55 var(--mono);
+    color: #c9d5e1;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .errlog::-webkit-scrollbar { width: 6px; }
+  .errlog::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 99px; }
+
+  /* ── онбординг ─────────────────────────────────────────────────────────── */
+  .onboard {
+    position: fixed; inset: 0; z-index: 30;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: calc(26px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));
+    background:
+      radial-gradient(120% 52% at 50% -10%, rgba(88, 166, 255, .14), transparent 60%),
+      var(--bg);
+  }
+  .ob-inner {
+    width: 100%; max-width: 430px; margin: 0 auto;
+    display: flex; flex-direction: column;
+    min-height: 100%;
+  }
+
+  .ob-title { margin: 16px 0 0; font-size: 23px; line-height: 1.22; font-weight: 650; letter-spacing: -.2px; }
+  .ob-lead { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+
+  .steps { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 18px; }
+  .step { position: relative; padding-left: 44px; animation: rise .5s cubic-bezier(.22, .7, .3, 1) both; }
+  .step:nth-child(1) { animation-delay: .06s; }
+  .step:nth-child(2) { animation-delay: .14s; }
+  .step:nth-child(3) { animation-delay: .22s; }
+  .step::before {
+    content: ""; position: absolute; left: 14px; top: 36px; bottom: -22px; width: 1px;
+    background: linear-gradient(180deg, var(--line-2), rgba(48, 54, 61, 0));
+  }
+  .step:last-child::before { display: none; }
+  .num {
+    position: absolute; left: 0; top: 0;
+    width: 29px; height: 29px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: #131a22; border: 1px solid var(--line-2);
+    color: var(--accent);
+    font: 600 13px/1 var(--mono);
+  }
+  .step h2 { margin: 3px 0 0; font-size: 15.5px; font-weight: 650; line-height: 1.35; letter-spacing: .1px; }
+  .step p { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+  .step .btn { margin-top: 11px; }
+
+  .ob-picked {
+    display: flex; gap: 7px; align-items: flex-start;
+    margin-top: 9px;
+    font: 12px/1.5 var(--mono);
+    color: #cfd8e3;
+    overflow-wrap: anywhere; word-break: break-all;
+  }
+  .ob-picked::before { content: "›"; flex: 0 0 auto; color: var(--accent); }
+  .ob-picked.muted { color: var(--dim); }
+  .ob-picked.muted::before { color: var(--dim); }
+
+  .status-line { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 13.5px; line-height: 1.45; }
+  .status-line.ok { color: #7ee787; align-items: center; }
+  .status-line.warn { color: #e3c07a; }
+  .status-line b { font-weight: 600; }
+  .check {
+    width: 19px; height: 19px; flex: 0 0 auto;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(63, 185, 80, .15);
+    border: 1px solid rgba(63, 185, 80, .45);
+    color: #7ee787;
+  }
+  .tick { stroke-dasharray: 26; stroke-dashoffset: 26; animation: draw .45s .15s ease forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .warnmark {
+    width: 17px; height: 17px; flex: 0 0 auto; margin-top: 1px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(210, 153, 34, .16);
+    border: 1px solid rgba(210, 153, 34, .45);
+    font-size: 11px; font-weight: 700; line-height: 1;
+  }
+
+  .ob-foot {
+    margin-top: auto; padding-top: 22px; position: sticky; bottom: 0;
+    background: linear-gradient(180deg, rgba(13, 17, 23, 0), rgba(13, 17, 23, .92) 34%, var(--bg) 62%);
+  }
+  .ob-note { margin: 10px 0 0; text-align: center; color: var(--dim); font-size: 11.5px; }
+
+  .foot { margin: 4px 0 0; text-align: center; color: var(--dim); font-size: 11.5px; line-height: 1.5; }
+
+  /* ── тост ──────────────────────────────────────────────────────────────── */
+  .toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 60;
+    transform: translate(-50%, 12px);
+    opacity: 0; pointer-events: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 18px; border-radius: 999px;
+    font-size: 13.5px; font-weight: 600;
+    background: #12251a; color: #8be28b;
+    border: 1px solid rgba(63, 185, 80, .45);
+    box-shadow: 0 20px 44px -22px #000;
+    transition: opacity .18s ease, transform .18s cubic-bezier(.2, .8, .3, 1);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.err { background: #2a1416; color: #ffa8a1; border-color: rgba(248, 81, 73, .5); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-  <div class="logo">OC</div>
-  <h1>OC Mobile</h1>
-  <p class="sub">opencode на устройстве</p>
+<div class="backdrop" aria-hidden="true"></div>
 
-  <div class="card">
-    <div class="row"><span>Состояние</span><span id="state">PREPARING</span></div>
-    <div class="row"><span>Версия</span><span id="version">—</span></div>
-    <div class="row"><span>Устройство</span><span id="device">—</span></div>
-    <div class="row"><span>ABI</span><span id="abi">—</span></div>
-    <div class="row"><span>Android SDK</span><span id="sdk">—</span></div>
-    <div class="msg" id="message">Подготовка…</div>
+<main class="shell" id="statusScreen">
+  <header class="brand">
+    <div class="logo" aria-hidden="true">OC</div>
+    <div>
+      <h1>OC Mobile</h1>
+      <p>opencode прямо на телефоне</p>
+    </div>
+  </header>
+
+  <!-- Обычное состояние рантайма -->
+  <section class="card" id="stateCard">
+    <div class="statehead" id="stateHead" data-state="PREPARING">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="state-label" id="state">Подготовка</span>
+      <span class="state-code" id="stateCode">PREPARING</span>
+    </div>
+    <div class="bar" id="bar" aria-hidden="true"></div>
+    <div class="rows">
+      <div class="row"><span>Версия</span><span id="version">—</span></div>
+      <div class="row"><span>Устройство</span><span id="device">—</span></div>
+      <div class="row"><span>ABI</span><span id="abi">—</span></div>
+      <div class="row"><span>Android SDK</span><span id="sdk">—</span></div>
+    </div>
+    <div class="msg" id="message">Подготовка рантайма…</div>
+  </section>
+
+  <!-- Ошибка запуска -->
+  <section class="card fail" id="failCard" hidden>
+    <div class="failhead">
+      <span class="failicon" aria-hidden="true">!</span>
+      <div>
+        <h2>Рантайм не запустился</h2>
+        <p class="failsub">Локальный сервер opencode не поднялся. Ниже — что именно пошло не так.</p>
+      </div>
+    </div>
+    <p class="meta" id="failMeta">—</p>
+    <div class="errlog" id="failMsg" role="region" aria-label="Текст ошибки">—</div>
+    <div class="btn-stack">
+      <button id="restart" class="btn btn-primary" type="button">Перезапустить</button>
+      <button id="copyLog" class="btn btn-secondary" type="button">Скопировать лог</button>
+      <button id="failNotifBtn" class="btn btn-quiet" type="button" hidden>Настройки уведомлений</button>
+    </div>
+  </section>
+
+  <!-- Папка проекта -->
+  <section class="card" id="pickCard">
+    <p class="sec-title">Проекты</p>
+    <button id="pick" class="btn btn-secondary" type="button">Выбрать папку проекта</button>
+    <div class="path empty" id="picked">Папка не выбрана</div>
+  </section>
+
+  <div class="notif" id="notifHint" hidden>
+    <b>Уведомления выключены</b>
+    Запросы разрешения от агента не попадут в шторку.
+    <button id="notifSettings" class="btn btn-secondary" type="button">Открыть настройки уведомлений</button>
   </div>
 
-  <p class="hint">Каркас Этапа 1. Рантайм (bootstrap, proot, сервер) подключается на Этапе 2.</p>
+  <p class="foot">Код и данные остаются на устройстве</p>
+</main>
 
-  <div id="notifHint" style="display:none;margin:16px 0;padding:14px;border-radius:10px;background:#3d1d1d;color:#f0b7b7;font-size:14px;line-height:1.45;">
-    Уведомления выключены — запросы разрешения от агента не будут видны в шторке.
-    <button id="notifSettings" type="button" style="display:block;width:100%;margin-top:10px;padding:10px;border:0;border-radius:8px;background:#58a6ff;color:#0d1117;font-size:14px;font-weight:600;">Открыть настройки уведомлений</button>
+<!-- Онбординг первого запуска -->
+<section class="onboard" id="onboarding" hidden aria-label="Первое знакомство">
+  <div class="ob-inner">
+    <header class="brand">
+      <div class="logo" aria-hidden="true">OC</div>
+      <div>
+        <h1>OC Mobile</h1>
+        <p>opencode на телефоне</p>
+      </div>
+    </header>
+
+    <h2 class="ob-title">Три шага — и можно работать</h2>
+    <p class="ob-lead">Всё считается на этом телефоне. Наружу ничего не уходит.</p>
+
+    <ol class="steps">
+      <li class="step">
+        <span class="num">1</span>
+        <h2>opencode живёт здесь</h2>
+        <p>Рантайм, файлы проекта и агент — локально. Сервер приложения не нужен.</p>
+      </li>
+
+      <li class="step">
+        <span class="num">2</span>
+        <h2>Где будут проекты</h2>
+        <p>Выберите папку — с ней приложение и будет работать. Позже можно сменить.</p>
+        <button id="obPick" class="btn btn-secondary" type="button">Выбрать папку проекта</button>
+        <div class="ob-picked muted" id="obPicked">Папка не выбрана</div>
+      </li>
+
+      <li class="step">
+        <span class="num">3</span>
+        <h2>Уведомления</h2>
+        <p>Через шторку приходят запросы разрешения от агента.</p>
+
+        <div id="obNotifOff" hidden>
+          <div class="status-line warn">
+            <span class="warnmark" aria-hidden="true">!</span>
+            <span>Уведомления выключены — запросы не будут видны.</span>
+          </div>
+          <button id="obNotifBtn" class="btn btn-quiet" type="button">Открыть настройки уведомлений</button>
+        </div>
+
+        <div id="obNotifOn" class="status-line ok" hidden>
+          <span class="check">
+            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+              <path class="tick" d="M2.5 8.6 6 12.1 13.6 3.9" fill="none" stroke="currentColor"
+                    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </span>
+          <span><b>Всё готово</b></span>
+        </div>
+      </li>
+    </ol>
+
+    <div class="ob-foot">
+      <button id="obStart" class="btn btn-primary" type="button">Начать</button>
+      <p class="ob-note">Папку и уведомления можно изменить позже</p>
+    </div>
   </div>
+</section>
 
-  <button id="pick" type="button" style="width:100%;padding:14px;margin:18px 0 10px;border:0;border-radius:10px;background:#58a6ff;color:#0d1117;font-size:15px;font-weight:600;">Выбрать папку проекта</button>
-  <div class="msg" id="picked">Папка не выбрана</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
+(function () {
+  'use strict';
+
+  var LS_KEY = 'ocm.onboarded';
+  var LABELS = { PREPARING: 'Подготовка', STARTING: 'Запуск', READY: 'Готово', FAILED: 'Ошибка' };
+  var WAIT_TEXT = { PREPARING: 'Подготовка рантайма…', STARTING: 'Запускаю сервер…', READY: 'Сервер работает' };
+
+  var lastState = 'PREPARING';
+  var lastMessage = '';
+  var stateFromJava = false;
+  // Окно сразу после «Перезапустить»: старый сервис при остановке публикует
+  // FAILED «Сервис остановлен» уже поверх запуска нового — такие сообщения не показываем.
+  var restarting = false;
+  var restartUntil = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function bridge() { return window.OCMobile || null; }
+
   function info() {
-    try { return JSON.parse(OCMobile.getInfo()); } catch (e) { return null; }
-  }
-  function fill() {
-    const i = info();
-    if (!i) return;
-    document.getElementById('version').textContent = i.appVersion;
-    document.getElementById('device').textContent = i.device;
-    document.getElementById('abi').textContent = i.abiList || i.abi;
-    document.getElementById('sdk').textContent = i.sdk;
-  }
-  window.ocmSetState = function (s) {
-    const el = document.getElementById('state');
-    el.textContent = s.state;
-    el.className = s.state;
-    document.getElementById('message').textContent = s.message || '';
-  };
-  fill();
-  if (window.OCMobile) {
-    try { OCMobile.log('bootstrap html loaded ' + JSON.stringify(info())); } catch (e) {}
-    window.ocmSetState({ state: OCMobile.getState(), message: '' });
+    var b = bridge();
+    if (!b) return null;
+    try { return JSON.parse(b.getInfo()); } catch (e) { return null; }
   }
 
-  // Результат выбора папки приходит асинхронно из MainActivity.
-  window.ocmOnFolderPicked = function (path, canWrite) {
-    const el = document.getElementById('picked');
-    el.textContent = path
-      ? path + (canWrite ? '  (запись разрешена)' : '  (только чтение)')
-      : 'Выбор отменён';
-  };
-  const pickBtn = document.getElementById('pick');
-  pickBtn.addEventListener('click', function () {
-    document.getElementById('picked').textContent = 'Открываю…';
+  function nowText() {
     try {
-      const r = OCMobile.pickFolder();
-      if (r) OCMobile.log('pickFolder sync result: ' + r);
+      return new Date().toLocaleString('ru-RU', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
     } catch (e) {
-      document.getElementById('picked').textContent = 'Ошибка: ' + e;
+      return new Date().toISOString();
     }
+  }
+
+  /* ── данные об устройстве ─────────────────────────────────────────────── */
+  function fill() {
+    var i = info();
+    if (!i) return;
+    if (i.appVersion) $('version').textContent = i.appVersion;
+    if (i.device) $('device').textContent = i.device;
+    if (i.abiList || i.abi) $('abi').textContent = i.abiList || i.abi;
+    if (i.sdk !== undefined && i.sdk !== null) $('sdk').textContent = String(i.sdk);
+    renderFailMeta(i);
+  }
+
+  function renderFailMeta(i) {
+    var parts = [
+      'OC Mobile ' + ((i && i.appVersion) || '?'),
+      (i && (i.abi || i.abiList)) || '?',
+      'SDK ' + (i && i.sdk !== undefined && i.sdk !== null ? i.sdk : '?'),
+      nowText()
+    ];
+    $('failMeta').textContent = parts.join('  ·  ');
+  }
+
+  /* ── состояние рантайма ───────────────────────────────────────────────── */
+  function applyState(state, message) {
+    lastState = state;
+    lastMessage = message || '';
+
+    var failed = state === 'FAILED';
+
+    $('state').textContent = LABELS[state] || state;
+    $('stateCode').textContent = state;
+    $('stateHead').dataset.state = state;
+    $('bar').className = 'bar' + (state === 'PREPARING' || state === 'STARTING' ? ' on' : '');
+    $('message').textContent = lastMessage || WAIT_TEXT[state] || '';
+
+    $('stateCard').hidden = failed;
+    $('pickCard').hidden = failed;
+    $('failCard').hidden = !failed;
+
+    if (failed) {
+      $('failMsg').textContent = lastMessage || 'Причина не сообщена.';
+      fill();
+      resetRestartBtn();
+    }
+    renderNotif();
+  }
+
+  /* Точка входа из MainActivity: window.ocmSetState({state, message}) */
+  window.ocmSetState = function (s) {
+    if (!s || typeof s !== 'object') return;
+    stateFromJava = true;
+
+    var state = String(s.state || 'PREPARING');
+    var message = s.message == null ? '' : String(s.message);
+
+    if (restarting && state === 'FAILED') {
+      var stale = message.indexOf('Сервис остановлен') >= 0;
+      var expired = Date.now() > restartUntil;
+      if (stale && !expired) return;
+    }
+    // Окно страховки держим до READY: промежуточные PREPARING/STARTING его не снимают.
+    if (state === 'READY') restarting = false;
+
+    applyState(state, message);
+  };
+
+  /* ── уведомления ──────────────────────────────────────────────────────── */
+  function notifEnabled() {
+    var b = bridge();
+    if (!b) return null;
+    try { return b.notificationsEnabled() ? true : false; } catch (e) { return null; }
+  }
+
+  function renderNotif() {
+    var on = notifEnabled();
+    var off = on !== true;
+    var failed = lastState === 'FAILED';
+
+    $('notifHint').hidden = !off || failed;
+    $('failNotifBtn').hidden = !off;
+    $('obNotifOff').hidden = !off;
+    $('obNotifOn').hidden = off;
+  }
+
+  function openNotifSettings() {
+    var b = bridge();
+    try { if (b) b.openNotificationSettings(); } catch (e) {}
+    toast('Открываю настройки…', false);
+  }
+  $('notifSettings').addEventListener('click', openNotifSettings);
+  $('failNotifBtn').addEventListener('click', openNotifSettings);
+  $('obNotifBtn').addEventListener('click', openNotifSettings);
+
+  /* ── выбор папки (мост пишет результат в ocmOnFolderPicked) ───────────── */
+  function setPathEl(el, text, muted) {
+    el.textContent = text;
+    el.classList.toggle('empty', !!muted);
+    el.classList.toggle('muted', !!muted);
+  }
+
+  function setPicked(text, muted) {
+    setPathEl($('picked'), text, muted);
+    setPathEl($('obPicked'), text, muted);
+  }
+
+  function pickFolder() {
+    var b = bridge();
+    if (!b) {
+      setPicked('Выбор папки доступен только в приложении', true);
+      return;
+    }
+    setPicked('Открываю…', true);
+    try {
+      b.pickFolder();
+    } catch (e) {
+      setPicked('Не удалось открыть выбор папки', true);
+    }
+  }
+  $('pick').addEventListener('click', pickFolder);
+  $('obPick').addEventListener('click', pickFolder);
+
+  /* Точка входа из MainActivity: window.ocmOnFolderPicked(path, canWrite) */
+  window.ocmOnFolderPicked = function (path, canWrite) {
+    if (!path) {
+      setPicked('Выбор отменён', true);
+      return;
+    }
+    setPicked(path + (canWrite ? '' : '  ·  только чтение'), false);
+  };
+
+  /* ── онбординг ────────────────────────────────────────────────────────── */
+  var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
+
+  function isOnboarded() {
+    try { return !!LS && LS.getItem(LS_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  /*
+   * WebView сбрасывает localStorage на диск с задержкой: если приложение
+   * закрыть сразу после «Начать», флаг может не сохраниться. Держим копию
+   * в IndexedDB — она фиксируется транзакцией сразу — и читаем её, если
+   * localStorage пуст.
+   */
+  var idbPromise = null;
+  function idb() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise(function (resolve) {
+      try {
+        var req = window.indexedDB.open('ocm', 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) {
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  function idbGet(key) {
+    return idb().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        try {
+          var req = db.transaction('kv', 'readonly').objectStore('kv').get(key);
+          req.onsuccess = function () { resolve(req.result == null ? null : String(req.result)); };
+          req.onerror = function () { resolve(null); };
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  function idbSet(key, value) {
+    return idb().then(function (db) {
+      if (!db) return;
+      try {
+        db.transaction('kv', 'readwrite').objectStore('kv').put(value, key);
+      } catch (e) {}
+    });
+  }
+
+  function markOnboarded() {
+    try { if (LS) LS.setItem(LS_KEY, '1'); } catch (e) {}
+    idbSet(LS_KEY, '1');
+  }
+
+  function showOnboarding(show) {
+    $('onboarding').hidden = !show;
+    document.body.classList.toggle('lock', show);
+  }
+
+  $('obStart').addEventListener('click', function () {
+    markOnboarded();
+    showOnboarding(false);
+    var b = bridge();
+    /* Флаг дублируем в SharedPreferences: localStorage в WebView может не
+       успеть сброситься на диск, а Java-сторона решает, грузить ли UI. */
+    try { if (b && b.setOnboarded) b.setOnboarded(); } catch (e) {}
+    try { if (b) b.log('onboarding: готово, флаг=' + isOnboarded()); } catch (e) {}
   });
 
-  // Android 13+ не выдаёт POST_NOTIFICATIONS приложению с targetSdk 28 автоматически.
-  try {
-    if (!OCMobile.notificationsEnabled()) {
-      document.getElementById('notifHint').style.display = 'block';
-      document.getElementById('notifSettings').addEventListener('click', function () {
-        OCMobile.openNotificationSettings();
+  /* ── тост ─────────────────────────────────────────────────────────────── */
+  var toastTimer = null;
+  function toast(text, isError) {
+    var el = $('toast');
+    el.textContent = text;
+    el.className = 'toast show' + (isError ? ' err' : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.className = 'toast' + (isError ? ' err' : '');
+    }, 2000);
+  }
+
+  /* ── ошибка: перезапуск, копирование лога ─────────────────────────────── */
+  $('restart').addEventListener('click', function () {
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = 'Перезапускаю…';
+    restarting = true;
+    restartUntil = Date.now() + 8000;
+    try { var b = bridge(); if (b) b.restartRuntime(); } catch (e) {}
+    applyState('STARTING', 'Перезапуск рантайма…');
+    setTimeout(function () {
+      resetRestartBtn();
+      restarting = false;
+    }, 8000);
+  });
+
+  function resetRestartBtn() {
+    var btn = $('restart');
+    btn.disabled = false;
+    btn.textContent = 'Перезапустить';
+  }
+
+  function tail(text, n) {
+    var lines = String(text).split('\n');
+    return lines.length > n ? lines.slice(lines.length - n).join('\n') : lines.join('\n');
+  }
+
+  function buildLog() {
+    var i = info() || {};
+    var out = [];
+    out.push('OC Mobile ' + (i.appVersion || '?'));
+    out.push('Время: ' + nowText());
+    out.push('Состояние: ' + lastState);
+    out.push('Устройство: ' + (i.device || '?'));
+    out.push('ABI: ' + (i.abiList || i.abi || '?'));
+    out.push('Android SDK: ' + (i.sdk !== undefined && i.sdk !== null ? i.sdk : '?'));
+    if (i.packageName) out.push('Пакет: ' + i.packageName);
+    if (i.url) out.push('URL: ' + i.url);
+    out.push('');
+    out.push('Сообщение:');
+    out.push(lastMessage || '—');
+
+    // В мосте лога пока нет — подхватим, если поле когда-нибудь появится.
+    var log = i.log || i.lastLog || i.logs || i.lastLines;
+    if (log) {
+      out.push('');
+      out.push('Лог (последние строки):');
+      out.push(tail(log, 200));
+    }
+    return out.join('\n');
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;padding:0;border:0;';
+    document.body.appendChild(ta);
+    var ok = false;
+    try {
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () {
+        return 'clipboard';
+      }, function () {
+        return legacyCopy(text) ? 'fallback' : 'failed';
       });
     }
+    return Promise.resolve(legacyCopy(text) ? 'fallback' : 'failed');
+  }
+
+  var copyBtn = $('copyLog');
+  copyBtn.addEventListener('click', function () {
+    var text = buildLog();
+    window.__ocmLastLog = text;
+    window.__ocmCopied = 'pending';
+    copyText(text).then(function (method) {
+      window.__ocmCopied = method;
+      if (method !== 'failed') {
+        toast('Скопировано', false);
+        copyBtn.textContent = 'Скопировано ✓';
+        copyBtn.disabled = true;
+        setTimeout(function () {
+          copyBtn.textContent = 'Скопировать лог';
+          copyBtn.disabled = false;
+        }, 2000);
+      } else {
+        toast('Не удалось скопировать', true);
+      }
+    });
+  });
+
+  /* ── старт ────────────────────────────────────────────────────────────── */
+  fill();
+  setPicked('Папка не выбрана', true);
+
+  var wasOnboarded = isOnboarded();
+  // SharedPreferences — источник истины: localStorage мог быть очищен вместе с кэшем WebView.
+  try {
+    var b0 = bridge();
+    if (!wasOnboarded && b0 && b0.isOnboarded && b0.isOnboarded()) {
+      wasOnboarded = true;
+      markOnboarded();
+    }
   } catch (e) {}
+  showOnboarding(!wasOnboarded);
+  if (!wasOnboarded) {
+    // localStorage мог не дожить до диска — сверяемся со страховочной копией.
+    idbGet(LS_KEY).then(function (v) {
+      if (v !== '1') return;
+      try { if (LS) LS.setItem(LS_KEY, '1'); } catch (e) {}
+      showOnboarding(false);
+    });
+  }
+
+  if (!stateFromJava) {
+    var st = 'PREPARING';
+    var b = bridge();
+    try { if (b) st = String(b.getState() || 'PREPARING'); } catch (e) {}
+    applyState(st, '');
+  } else {
+    renderNotif();
+  }
+
+  try { if (b) b.log('bootstrap: загружен, onboarded=' + isOnboarded() + ', state=' + lastState); } catch (e) {}
+
+  // Возврат из системных настроек — обновляем подсказку про уведомления.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') renderNotif();
+  });
+  window.addEventListener('focus', renderNotif);
+  setInterval(function () {
+    if (document.visibilityState === 'visible') renderNotif();
+  }, 2500);
+})();
 </script>
 </body>
 </html>

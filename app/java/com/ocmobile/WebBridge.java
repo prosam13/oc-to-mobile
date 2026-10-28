@@ -34,9 +34,62 @@ public class WebBridge {
         sb.append("\"sdk\":").append(Build.VERSION.SDK_INT).append(',');
         sb.append("\"device\":\"").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append("\",");
         sb.append("\"state\":\"").append(bus.state().name()).append("\",");
+        sb.append("\"onboarded\":").append(isOnboarded()).append(',');
+        sb.append("\"log\":").append(quote(logTail())).append(',');
         sb.append("\"url\":\"").append(bus.url() == null ? "" : bus.url()).append("\"");
         sb.append("}");
         return sb.toString();
+    }
+
+    /** Хвост server.log — то, что попадает в «Скопировать лог» на экране ошибки. */
+    private String logTail() {
+        try {
+            com.ocmobile.runtime.Paths paths = new com.ocmobile.runtime.Paths(activity.getFilesDir());
+            String log = com.ocmobile.runtime.ProcessUtil.tail(paths.logFile("server.log"), 60, 6000);
+            return log == null ? "" : log;
+        } catch (Throwable t) {
+            Log.w(TAG, "logTail: " + t);
+            return "";
+        }
+    }
+
+    @JavascriptInterface
+    public boolean isOnboarded() {
+        return activity.getSharedPreferences(AppConfig.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(AppConfig.PREF_ONBOARDED, false);
+    }
+
+    /** Онбординг пройден: дальше можно грузить UI, не дожидаясь следующих показов. */
+    @JavascriptInterface
+    public void setOnboarded() {
+        activity.getSharedPreferences(AppConfig.PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(AppConfig.PREF_ONBOARDED, true).apply();
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).onOnboardingDone();
+        }
+    }
+
+    private static String quote(String s) {
+        if (s == null) {
+            return "\"\"";
+        }
+        StringBuilder sb = new StringBuilder("\"");
+        for (char c : s.toCharArray()) {
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.append('"').toString();
     }
 
     @JavascriptInterface
@@ -53,8 +106,11 @@ public class WebBridge {
     @JavascriptInterface
     public void restartRuntime() {
         activity.runOnUiThread(() -> {
-            RuntimeService.stop(activity);
-            RuntimeService.start(activity);
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).startRuntimeRestart();
+            } else {
+                RuntimeService.restart(activity);
+            }
         });
     }
 

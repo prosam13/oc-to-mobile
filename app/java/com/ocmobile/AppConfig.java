@@ -44,5 +44,11 @@ public final class AppConfig {
     /** Ключ prefs: отладочный откат обновления при следующем старте (только для тестов). */
     public static final String PREF_ROLLBACK_DEBUG = "rollback_update";
 
+    /** Имя prefs-файла (совпадает во всех классах). */
+    public static final String PREFS = "ocm";
+
+    /** Флаг prefs: онбординг первого запуска пройден. */
+    public static final String PREF_ONBOARDED = "onboarded";
+
     private AppConfig() {}
 }

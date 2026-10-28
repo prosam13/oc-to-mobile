@@ -45,6 +45,30 @@ def make(size):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def make_foreground(size):
+    """Адаптивная иконка: холст 108dp, содержимое внутри безопасной зоны 66dp."""
+    scale = 8
+    s = size * scale
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    f = font(int(s * 0.28))
+    text = "OC"
+    box = d.textbbox((0, 0), text, font=f)
+    tw, th = box[2] - box[0], box[3] - box[1]
+    d.text(((s - tw) / 2 - box[0], (s - th) / 2 - box[1]), text, font=f, fill=FG)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+# Адаптивная иконка задаётся в dp: 108dp холст, из них 72dp видимы.
+ADAPTIVE = {
+    "mipmap-mdpi": 108,
+    "mipmap-hdpi": 162,
+    "mipmap-xhdpi": 216,
+    "mipmap-xxhdpi": 324,
+    "mipmap-xxxhdpi": 432,
+}
+
+
 def main():
     for folder, size in SIZES.items():
         out_dir = os.path.join(RES, folder)
@@ -52,6 +76,9 @@ def main():
         out = os.path.join(out_dir, "ic_launcher.png")
         make(size).save(out, "PNG")
         print(f"{out}  {size}x{size}")
+        fg = os.path.join(out_dir, "ic_launcher_foreground.png")
+        make_foreground(ADAPTIVE[folder]).save(fg, "PNG")
+        print(f"{fg}  {ADAPTIVE[folder]}x{ADAPTIVE[folder]}")
 
 
 if __name__ == "__main__":

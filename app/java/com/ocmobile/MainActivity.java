@@ -33,6 +33,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private TextView status;
 
     private boolean bootstrapLoaded = false;
+    private String pendingUrl = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
 
     @Override
@@ -304,6 +305,32 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         web.loadUrl(url);
     }
 
+    /** UI готов, но онбординг не пройден — держим bootstrap и ждём «Начать». */
+    private boolean onboardingPending() {
+        return !getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                .getBoolean(AppConfig.PREF_ONBOARDED, false);
+    }
+
+    /** Пользователь нажал «Перезапустить»: перезапускаем сервис целиком. */
+    public void startRuntimeRestart() {
+        RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Перезапуск рантайма…", null);
+        if (!bootstrapLoaded) {
+            web.loadUrl(BOOTSTRAP_URL);
+        }
+        RuntimeService.restart(this);
+    }
+
+    /** Вызывается из моста, когда пользователь нажал «Начать» в онбординге. */
+    public void onOnboardingDone() {
+        runOnUiThread(() -> {
+            pendingUrl = null;
+            RuntimeBus bus = RuntimeBus.get();
+            if (bus.state() == RuntimeBus.State.READY && bus.url() != null) {
+                loadServer(bus.url());
+            }
+        });
+    }
+
     private void showStatus(String text) {
         status.setText(text);
         status.setVisibility(View.VISIBLE);
@@ -318,7 +345,16 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 case READY:
                     progress.setVisibility(View.GONE);
                     showStatus(message);
-                    loadServer(url);
+                    if (onboardingPending()) {
+                        // Первый запуск: не уводим в UI, пока не показан онбординг.
+                        if (!bootstrapLoaded) {
+                            web.loadUrl(BOOTSTRAP_URL);
+                        } else {
+                            evaluateBootstrapState();
+                        }
+                    } else {
+                        loadServer(url);
+                    }
                     break;
                 case FAILED:
                     progress.setVisibility(View.GONE);

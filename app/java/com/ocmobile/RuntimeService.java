@@ -45,6 +45,7 @@ public class RuntimeService extends Service {
     private static final int MAX_FAST_FAILURES = 3;
 
     private volatile boolean bootstrapping = false;
+    private static volatile boolean restarting = false;
     private volatile boolean appliedThisRun = false;
     private Thread worker;
     private ServerProcess server;
@@ -61,6 +62,16 @@ public class RuntimeService extends Service {
 
     public static void stop(Context context) {
         context.startService(new Intent(context, RuntimeService.class).setAction(ACTION_STOP));
+    }
+
+    /** Перезапуск «с нуля»: гасим сервис и поднимаем заново, чтобы не осталось старого состояния. */
+    public static void restart(Context context) {
+        restarting = true;
+        stop(context);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            restarting = false;
+            start(context);
+        }, 600);
     }
 
     @Override
@@ -408,7 +419,9 @@ public class RuntimeService extends Service {
             server.stop();
             server = null;
         }
-        RuntimeBus.get().publish(RuntimeBus.State.FAILED, "Сервис остановлен", null);
+        if (!restarting) {
+            RuntimeBus.get().publish(RuntimeBus.State.FAILED, "Сервис остановлен", null);
+        }
         super.onDestroy();
     }
 
