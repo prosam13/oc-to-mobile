@@ -22,5 +22,8 @@ public final class AppConfig {
     /** Ключ prefs: порт последнего успешного запуска. */
     public static final String PREF_LAST_PORT = "last_port";
 
+    /** Ключ prefs: сколько раз подряд сервер не поднялся (для самолечения). */
+    public static final String PREF_FAST_FAILURES = "fast_failures";
+
     private AppConfig() {}
 }

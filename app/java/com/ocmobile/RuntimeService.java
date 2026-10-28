@@ -12,9 +12,23 @@ import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
+import com.ocmobile.runtime.GuestShell;
+import com.ocmobile.runtime.HttpProbe;
+import com.ocmobile.runtime.Paths;
+import com.ocmobile.runtime.ProcessUtil;
+import com.ocmobile.runtime.RuntimeInstaller;
+import com.ocmobile.runtime.ServerProcess;
+import com.ocmobile.runtime.SessionStore;
+
+import java.io.File;
+
 /**
- * Foreground-сервис, который держит рантайм: распаковку, shell, серверный процесс.
- * Этап 1: только жизненный цикл и публикация состояния. Установка/запуск — Этап 2.
+ * Foreground-сервис, который держит рантайм: установка, shell, серверный процесс.
+ *
+ * Порядок (PLAN.md §6): mkdirs → установка рантайма → oc-shell + round-trip →
+ * выбор порта → пароль → запуск сервера → ожидание /api/info → READY.
+ * Любой сбой публикуется в RuntimeBus с текстом и хвостом лога; три падения
+ * подряд включают самолечение (переустановка usr из assets).
  */
 public class RuntimeService extends Service {
 
@@ -26,8 +40,12 @@ public class RuntimeService extends Service {
     private static final String ACTION_STOP = "com.ocmobile.action.STOP";
     public static final String EXTRA_SERVER = "server";
 
+    private static final int SHELL_SELFTEST_TIMEOUT_MS = 20000;
+    private static final int MAX_FAST_FAILURES = 3;
+
     private volatile boolean bootstrapping = false;
     private Thread worker;
+    private ServerProcess server;
 
     public static void start(Context context) {
         Intent i = new Intent(context, RuntimeService.class).setAction(ACTION_START);
@@ -62,7 +80,12 @@ public class RuntimeService extends Service {
         }
         if (!bootstrapping) {
             bootstrapping = true;
-            worker = new Thread(this::bootstrap, "ocm-bootstrap");
+            worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    bootstrap();
+                }
+            }, "ocm-bootstrap");
             worker.start();
         }
         return START_STICKY;
@@ -73,21 +96,121 @@ public class RuntimeService extends Service {
         try {
             String dev = prefs().getString(AppConfig.PREF_DEV_SERVER, "");
             if (dev != null && !dev.isEmpty()) {
-                // Отладочный режим: UI смотрим на внешний сервер (эмулятор не тянет aarch64-бинарник).
+                // Отладочный режим: UI смотрит на внешний сервер (aarch64-бинарник в эмуляторе не живёт).
                 Log.i(TAG, "dev server: " + dev);
                 bus.publish(RuntimeBus.State.READY, "внешний сервер: " + dev, dev);
                 return;
             }
-            bus.publish(RuntimeBus.State.STARTING, "Проверка рантайма…", null);
-            bus.publish(RuntimeBus.State.FAILED,
-                    "Рантайм не установлен: RuntimeInstaller и ServerProcess появятся на Этапе 2. "
-                            + "Для отладки задайте внешний сервер: adb shell am start -n com.ocmobile/.MainActivity "
-                            + "-e server http://10.0.2.2:4096", null);
+
+            Paths paths = new Paths(getFilesDir());
+            if (!paths.mkdirs()) {
+                throw new IllegalStateException("не создаётся раскладка каталогов в " + getFilesDir());
+            }
+
+            RuntimeInstaller installer = new RuntimeInstaller(this, paths);
+            publish(bus, RuntimeBus.State.PREPARING, "Проверка окружения (" + installer.abi() + ")…");
+            if (!installer.payloadPresent()) {
+                fail(bus, "В сборке нет рантайма для " + installer.abi() + ".\n"
+                        + "Соберите payload: python tools\\fetch_runtime.py и установите APK с --with-runtime.\n"
+                        + "Для отладки UI можно указать внешний сервер:\n"
+                        + "adb shell am start -n com.ocmobile/.MainActivity -e server http://10.0.2.2:4199 -e pass <пароль>");
+                return;
+            }
+
+            publish(bus, RuntimeBus.State.PREPARING, "Установка рантайма (" + installer.abi() + ")…");
+            String installError = installer.ensure();
+            if (installError != null) {
+                fail(bus, installError);
+                return;
+            }
+
+            publish(bus, RuntimeBus.State.PREPARING, "Проверка shell…");
+            File shell = GuestShell.write(paths);
+            GuestShell.SelfTest selfTest = GuestShell.selfTest(paths, shell, SHELL_SELFTEST_TIMEOUT_MS);
+            if (!selfTest.ok) {
+                // Не фатально: сервер живёт вне proot. Но инструмент shell у агента не заработает —
+                // поэтому пишем в лог и показываем в статусе.
+                Log.w(TAG, "proot не прошёл round-trip: " + selfTest.output);
+            }
+
+            publish(bus, RuntimeBus.State.STARTING, "Запуск сервера…");
+            SessionStore sessions = new SessionStore(paths);
+            String password = sessions.password();
+            server = new ServerProcess(paths, new ServerProcess.LogListener() {
+                @Override
+                public void onLog(String line) {
+                    // поток лога уже пишется в файл; здесь только точка расширения
+                }
+            });
+            String info = server.start(password, shell.getAbsolutePath());
+            if (info == null) {
+                String tail = ProcessUtil.tail(server.logFile(), 40, 4000);
+                registerFailure(bus, "Сервер не запустился за "
+                        + (AppConfig.READY_TIMEOUT_MS / 1000) + " с.\n\nЛог (" + server.logFile() + "):\n" + tail);
+                return;
+            }
+
+            int port = server.port();
+            prefs().edit()
+                    .putString(AppConfig.PREF_SERVER_USER, HttpProbe.user())
+                    .putString(AppConfig.PREF_SERVER_PASS, password)
+                    .putInt(AppConfig.PREF_LAST_PORT, port)
+                    .putInt(AppConfig.PREF_FAST_FAILURES, 0)
+                    .apply();
+
+            String url = "http://127.0.0.1:" + port + "/";
+            bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
+            updateNotification("Сервер работает (порт " + port + ")");
+            Log.i(TAG, "runtime ready: " + url + (selfTest.ok ? "" : " (shell без proot)"));
         } catch (Throwable t) {
             Log.e(TAG, "bootstrap failed", t);
-            bus.publish(RuntimeBus.State.FAILED, t.getClass().getSimpleName() + ": " + t.getMessage(), null);
+            fail(bus, t.getClass().getSimpleName() + ": " + t.getMessage());
         } finally {
             bootstrapping = false;
+        }
+    }
+
+    private void publish(RuntimeBus bus, RuntimeBus.State state, String message) {
+        bus.publish(state, message, null);
+        updateNotification(message);
+    }
+
+    private void fail(RuntimeBus bus, String message) {
+        bus.publish(RuntimeBus.State.FAILED, message, null);
+        updateNotification("Ошибка: " + firstLine(message));
+    }
+
+    /** Учитывает быстрые падения и на третьем подряд включает переустановку окружения. */
+    private void registerFailure(RuntimeBus bus, String message) {
+        int failures = prefs().getInt(AppConfig.PREF_FAST_FAILURES, 0) + 1;
+        prefs().edit().putInt(AppConfig.PREF_FAST_FAILURES, failures).apply();
+        if (failures >= MAX_FAST_FAILURES) {
+            try {
+                Paths paths = new Paths(getFilesDir());
+                File marker = paths.marker("payload-" + new RuntimeInstaller(this, paths).abi() + ".json");
+                marker.delete();
+                prefs().edit().putInt(AppConfig.PREF_FAST_FAILURES, 0).apply();
+                message += "\n\nСделано " + failures + " неудачных запусков подряд: "
+                        + "маркер установки сброшен, при следующем старте окружение распакуется заново.";
+            } catch (Throwable t) {
+                Log.w(TAG, "самолечение не удалось: " + t);
+            }
+        }
+        fail(bus, message);
+    }
+
+    private static String firstLine(String text) {
+        if (text == null) {
+            return "";
+        }
+        int nl = text.indexOf('\n');
+        return nl < 0 ? text : text.substring(0, nl);
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIFICATION_ID, buildNotification(text));
         }
     }
 
@@ -123,6 +246,10 @@ public class RuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        if (server != null) {
+            server.stop();
+            server = null;
+        }
         RuntimeBus.get().publish(RuntimeBus.State.FAILED, "Сервис остановлен", null);
         super.onDestroy();
     }

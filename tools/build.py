@@ -91,9 +91,19 @@ def find_sdk() -> str:
     candidates.append(r"E:\android-sdk")
     candidates.append(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk"))
     for c in candidates:
-        if c and os.path.isdir(os.path.join(c, "platform-tools")):
-            return c
-    raise Fail("Android SDK не найден. Задайте ANDROID_SDK_ROOT.")
+        # мало platform-tools: сборке нужны ещё build-tools и platforms
+        if not c:
+            continue
+        if not os.path.isdir(os.path.join(c, "platform-tools")):
+            continue
+        if not os.path.isdir(os.path.join(c, "build-tools")):
+            continue
+        if not os.path.isdir(os.path.join(c, "platforms")):
+            continue
+        return c
+    raise Fail(
+        "Android SDK с build-tools и platforms не найден. Задайте ANDROID_SDK_ROOT."
+    )
 
 
 def find_build_tools(sdk: str) -> str:
@@ -175,7 +185,36 @@ def compile_resources(aapt2: str, android_jar: str) -> None:
         raise Fail("нет ресурсов в app/res")
 
 
-def link_resources(aapt2: str, android_jar: str, version_code: int, version_name: str) -> None:
+def staged_assets(with_runtime: bool) -> str | None:
+    """Каталог ассетов для aapt2.
+
+    payload рантайма весит ~344 МБ, и тащить его в каждый отладочный APK
+    бессмысленно: на x86_64-эмуляторе aarch64-бинарник всё равно не запустится.
+    Поэтому по умолчанию рантайм исключается, а `--with-runtime` подключает
+    полный каталог as-is (без копирования 344 МБ).
+    """
+    if not os.path.isdir(ASSETS_DIR):
+        return None
+    if with_runtime:
+        return ASSETS_DIR
+    out = os.path.join(BUILD_DIR, "assets")
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    os.makedirs(out, exist_ok=True)
+    for name in os.listdir(ASSETS_DIR):
+        if name == "runtime":
+            continue
+        src = os.path.join(ASSETS_DIR, name)
+        dst = os.path.join(out, name)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
+    return out
+
+
+def link_resources(aapt2: str, android_jar: str, version_code: int, version_name: str,
+                   with_runtime: bool) -> None:
     cmd = [
         aapt2, "link",
         "-o", LINKED_APK,
@@ -189,8 +228,11 @@ def link_resources(aapt2: str, android_jar: str, version_code: int, version_name
         "--version-name", version_name,
         "--auto-add-overlay",
     ]
-    if os.path.isdir(ASSETS_DIR):
-        cmd += ["-A", ASSETS_DIR]
+    assets = staged_assets(with_runtime)
+    if assets:
+        cmd += ["-A", assets]
+    if not with_runtime:
+        log("ассеты без рантайма (для сборки с бинарником: --with-runtime)")
     run(cmd)
 
 
@@ -290,6 +332,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--release", action="store_true", help="release-имя артефакта")
     ap.add_argument("--version-code", type=int, default=DEFAULT_VERSION_CODE)
     ap.add_argument("--version-name", default=DEFAULT_VERSION_NAME)
+    ap.add_argument("--with-runtime", action="store_true",
+                    help="вложить payload рантайма (~344 МБ) в APK")
     args = ap.parse_args(argv)
 
     t0 = time.time()
@@ -312,7 +356,7 @@ def main(argv: list[str]) -> int:
     log("1/8 ресурсы")
     compile_resources(aapt2, android_jar)
     log("2/8 link")
-    link_resources(aapt2, android_jar, args.version_code, args.version_name)
+    link_resources(aapt2, android_jar, args.version_code, args.version_name, args.with_runtime)
     log("3/8 javac")
     compile_java(javac, android_jar)
     log("4/8 jar классов")
