@@ -1,0 +1,227 @@
+package com.ocmobile;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.View;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+/** WebView-хост: грузит Bootstrap-страницу, ждёт готовности сервера и открывает UI. */
+public class MainActivity extends Activity implements RuntimeBus.Listener {
+
+    private static final String TAG = "OCMobile";
+    private static final String BOOTSTRAP_URL = "file:///android_asset/bootstrap.html";
+
+    private WebView web;
+    private ProgressBar progress;
+    private TextView status;
+
+    private boolean bootstrapLoaded = false;
+    private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        web = findViewById(R.id.webview);
+        progress = findViewById(R.id.progress);
+        status = findViewById(R.id.status);
+
+        configureWebView();
+        handleIntent(getIntent());
+
+        RuntimeBus.get().add(this);
+        RuntimeService.start(this);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    private void handleIntent(Intent intent) {
+        if (intent != null && intent.hasExtra(RuntimeService.EXTRA_SERVER)) {
+            String url = intent.getStringExtra(RuntimeService.EXTRA_SERVER);
+            getSharedPreferences("ocm", MODE_PRIVATE).edit()
+                    .putString(AppConfig.PREF_DEV_SERVER, url == null ? "" : url).apply();
+            if (url != null && !url.isEmpty()) {
+                loadServer(url);
+            }
+        }
+    }
+
+    @SuppressWarnings({"SetJavaScriptEnabled", "deprecation"})
+    private void configureWebView() {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setTextZoom(100);
+        s.setBuiltInZoomControls(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " OCMobile/" + AppConfig.VERSION);
+
+        web.setBackgroundColor(0xFF0D1117);
+        web.addJavascriptInterface(new WebBridge(this), "OCMobile");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                progress.setProgress(newProgress);
+                progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return openExternally(request.getUrl());
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (BOOTSTRAP_URL.equals(url)) {
+                    bootstrapLoaded = true;
+                    evaluateBootstrapState();
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    showStatus("Ошибка загрузки: " + error.getDescription());
+                }
+            }
+        });
+
+        web.loadUrl(BOOTSTRAP_URL);
+    }
+
+    /** Возвращает true, если ссылку надо открыть вне приложения. */
+    private boolean openExternally(Uri uri) {
+        String scheme = uri.getScheme();
+        if ("file".equals(scheme) || "about".equals(scheme)) {
+            return false;
+        }
+        String host = uri.getHost();
+        boolean local = "127.0.0.1".equals(host) || "localhost".equals(host) || "10.0.2.2".equals(host);
+        if (local) {
+            return false;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "no activity for " + uri);
+        }
+        return true;
+    }
+
+    private void loadServer(String url) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        bootstrapLoaded = false;
+        showStatus("Загрузка UI: " + url);
+        web.loadUrl(url);
+    }
+
+    private void showStatus(String text) {
+        status.setText(text);
+        status.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    public void onRuntimeState(RuntimeBus.State state, String message, String url) {
+        final String json = "{\"state\":\"" + state.name() + "\",\"message\":" + quote(message) + "}";
+        lastStateJson = json;
+        runOnUiThread(() -> {
+            switch (state) {
+                case READY:
+                    progress.setVisibility(View.GONE);
+                    showStatus(message);
+                    loadServer(url);
+                    break;
+                case FAILED:
+                    progress.setVisibility(View.GONE);
+                    showStatus(message);
+                    if (!bootstrapLoaded) {
+                        web.loadUrl(BOOTSTRAP_URL);
+                    } else {
+                        evaluateBootstrapState();
+                    }
+                    break;
+                default:
+                    progress.setVisibility(View.VISIBLE);
+                    showStatus(message);
+                    if (!bootstrapLoaded) {
+                        web.loadUrl(BOOTSTRAP_URL);
+                    } else {
+                        evaluateBootstrapState();
+                    }
+                    break;
+            }
+        });
+    }
+
+    private void evaluateBootstrapState() {
+        String js = "window.ocmSetState && window.ocmSetState(" + lastStateJson + ");";
+        web.evaluateJavascript(js, null);
+    }
+
+    private static String quote(String s) {
+        if (s == null) {
+            return "\"\"";
+        }
+        StringBuilder sb = new StringBuilder("\"");
+        for (char c : s.toCharArray()) {
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.append('"').toString();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack() && !BOOTSTRAP_URL.equals(web.getUrl())) {
+            web.goBack();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        RuntimeBus.get().remove(this);
+        if (web != null) {
+            web.destroy();
+        }
+        super.onDestroy();
+    }
+}

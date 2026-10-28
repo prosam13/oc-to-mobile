@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OC Mobile</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px; padding: 28px;
+    background: #0d1117; color: #e6edf3;
+    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .logo { width: 68px; height: 68px; border-radius: 18px; background: #161b22;
+          border: 1px solid #21262d; display: grid; place-items: center;
+          font-weight: 600; font-size: 22px; letter-spacing: .5px; color: #58a6ff; }
+  h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: .2px; }
+  .sub { margin: -12px 0 0; color: #8b949e; font-size: 13px; }
+  .card { width: 100%; max-width: 460px; background: #161b22; border: 1px solid #21262d;
+          border-radius: 14px; padding: 16px 18px; }
+  .row { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; font-size: 13px; }
+  .row span:first-child { color: #8b949e; }
+  .row span:last-child { text-align: right; word-break: break-all; }
+  #state { font-weight: 600; }
+  #state.FAILED { color: #f85149; }
+  #state.READY { color: #3fb950; }
+  #state.PREPARING, #state.STARTING { color: #d29922; }
+  .msg { margin-top: 12px; padding-top: 12px; border-top: 1px solid #21262d;
+         color: #8b949e; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+  .hint { color: #6e7681; font-size: 11.5px; max-width: 460px; text-align: center; }
+  code { background: #161b22; border: 1px solid #21262d; border-radius: 5px;
+         padding: 1px 5px; font-size: 11.5px; }
+</style>
+</head>
+<body>
+  <div class="logo">OC</div>
+  <h1>OC Mobile</h1>
+  <p class="sub">opencode на устройстве</p>
+
+  <div class="card">
+    <div class="row"><span>Состояние</span><span id="state">PREPARING</span></div>
+    <div class="row"><span>Версия</span><span id="version">—</span></div>
+    <div class="row"><span>Устройство</span><span id="device">—</span></div>
+    <div class="row"><span>ABI</span><span id="abi">—</span></div>
+    <div class="row"><span>Android SDK</span><span id="sdk">—</span></div>
+    <div class="msg" id="message">Подготовка…</div>
+  </div>
+
+  <p class="hint">Каркас Этапа 1. Рантайм (bootstrap, proot, сервер) подключается на Этапе 2.</p>
+
+<script>
+  function info() {
+    try { return JSON.parse(OCMobile.getInfo()); } catch (e) { return null; }
+  }
+  function fill() {
+    const i = info();
+    if (!i) return;
+    document.getElementById('version').textContent = i.appVersion;
+    document.getElementById('device').textContent = i.device;
+    document.getElementById('abi').textContent = i.abiList || i.abi;
+    document.getElementById('sdk').textContent = i.sdk;
+  }
+  window.ocmSetState = function (s) {
+    const el = document.getElementById('state');
+    el.textContent = s.state;
+    el.className = s.state;
+    document.getElementById('message').textContent = s.message || '';
+  };
+  fill();
+  if (window.OCMobile) {
+    try { OCMobile.log('bootstrap html loaded ' + JSON.stringify(info())); } catch (e) {}
+    window.ocmSetState({ state: OCMobile.getState(), message: '' });
+  }
+</script>
+</body>
+</html>

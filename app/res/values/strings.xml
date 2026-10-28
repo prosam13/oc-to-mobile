@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OC Mobile</string>
+    <string name="status_preparing">Подготовка рантайма…</string>
+    <string name="runtime_unavailable">Рантайм не установлен</string>
+</resources>

@@ -1,0 +1,11 @@
+build/
+_signing/
+_work/
+.opencode-memory/
+*.apk
+*.aab
+*.dex
+*.jar
+*.log
+.gradle/
+local.properties
