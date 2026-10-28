@@ -2,6 +2,7 @@ package com.ocmobile;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
@@ -70,5 +71,31 @@ public class WebBridge {
         ctx.getSharedPreferences("ocm", Context.MODE_PRIVATE).edit()
                 .putString(AppConfig.PREF_DEV_SERVER, url == null ? "" : url).apply();
         restartRuntime();
+    }
+
+    /**
+     * На Android 13+ приложение с targetSdk 28 не получает POST_NOTIFICATIONS автоматически,
+     * поэтому уведомления о запросах прав молча теряются. Проверяем и предлагаем настроить.
+     */
+    @JavascriptInterface
+    public boolean notificationsEnabled() {
+        android.app.NotificationManager nm =
+                (android.app.NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
+        return nm != null && nm.areNotificationsEnabled();
+    }
+
+    /** Открывает системный экран уведомлений для нашего пакета. */
+    @JavascriptInterface
+    public void openNotificationSettings() {
+        activity.runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(intent);
+            } catch (Exception e) {
+                Log.w(TAG, "не открылись настройки уведомлений: " + e);
+            }
+        });
     }
 }

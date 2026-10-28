@@ -50,6 +50,11 @@
 
   <p class="hint">Каркас Этапа 1. Рантайм (bootstrap, proot, сервер) подключается на Этапе 2.</p>
 
+  <div id="notifHint" style="display:none;margin:16px 0;padding:14px;border-radius:10px;background:#3d1d1d;color:#f0b7b7;font-size:14px;line-height:1.45;">
+    Уведомления выключены — запросы разрешения от агента не будут видны в шторке.
+    <button id="notifSettings" type="button" style="display:block;width:100%;margin-top:10px;padding:10px;border:0;border-radius:8px;background:#58a6ff;color:#0d1117;font-size:14px;font-weight:600;">Открыть настройки уведомлений</button>
+  </div>
+
   <button id="pick" type="button" style="width:100%;padding:14px;margin:18px 0 10px;border:0;border-radius:10px;background:#58a6ff;color:#0d1117;font-size:15px;font-weight:600;">Выбрать папку проекта</button>
   <div class="msg" id="picked">Папка не выбрана</div>
 
@@ -94,6 +99,16 @@
       document.getElementById('picked').textContent = 'Ошибка: ' + e;
     }
   });
+
+  // Android 13+ не выдаёт POST_NOTIFICATIONS приложению с targetSdk 28 автоматически.
+  try {
+    if (!OCMobile.notificationsEnabled()) {
+      document.getElementById('notifHint').style.display = 'block';
+      document.getElementById('notifSettings').addEventListener('click', function () {
+        OCMobile.openNotificationSettings();
+      });
+    }
+  } catch (e) {}
 </script>
 </body>
 </html>
