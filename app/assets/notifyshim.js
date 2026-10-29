@@ -35,6 +35,32 @@
     return;
   }
 
+  /*
+   * Фокус окна. В Android WebView у документа нет настоящего «окно активно»:
+   * document.hasFocus() может оставаться true даже когда приложение свёрнуто.
+   * Веб-UI opencode строит на нём решение «показывать ли уведомление»
+   * (coordinator.system вызывает колбэк только при !document.hasFocus()),
+   * поэтому привязываем фокус к реальному состоянию приложения.
+   */
+  try {
+    var nativeHasFocus = document.hasFocus ? document.hasFocus.bind(document) : null;
+    Object.defineProperty(document, 'hasFocus', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        var appVisible;
+        try {
+          appVisible = window.OCMobile.isForeground();
+        } catch (e) {
+          return nativeHasFocus ? nativeHasFocus() : false;
+        }
+        return appVisible && document.visibilityState === 'visible';
+      }
+    });
+  } catch (e) {
+    log('не удалось подменить document.hasFocus: ' + e);
+  }
+
   var hadNative = 'Notification' in window;
   var seq = 0;
   var live = {};
