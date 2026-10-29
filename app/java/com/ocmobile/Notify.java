@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 /**
@@ -117,6 +118,33 @@ public final class Notify {
         if (nm != null && jsId != null && !jsId.isEmpty()) {
             nm.cancel(idOf(jsId));
         }
+    }
+
+    /**
+     * Снимает все висящие уведомления канала «Ответы агента».
+     * Вызывается, когда пользователь вернулся в приложение: прочитанное в UI
+     * уведомление в шторке уже неактуально.
+     *
+     * @return сколько уведомлений снято
+     */
+    public static int cancelMessages(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            return 0;
+        }
+        int count = 0;
+        for (StatusBarNotification sbn : nm.getActiveNotifications()) {
+            if (!c.getPackageName().equals(sbn.getPackageName())) {
+                continue;
+            }
+            String channel = sbn.getNotification().getChannelId();
+            if (!CHANNEL_MESSAGES.equals(channel)) {
+                continue;
+            }
+            nm.cancel(sbn.getTag(), sbn.getId());
+            count++;
+        }
+        return count;
     }
 
     /** Показывает уведомление о запросе разрешения с тремя кнопками решения. */

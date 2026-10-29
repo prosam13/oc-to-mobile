@@ -67,6 +67,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         super.onResume();
         foreground = true;
         registerClosedReceiver();
+        // Пользователь вернулся в приложение: висящие в шторке «Ответ готов»
+        // уже прочитаны (или будут прочитаны сейчас) — снимаем их.
+        int dropped = Notify.cancelMessages(this);
+        if (dropped > 0) {
+            Log.i(Notify.TAG, "снято уведомлений ответов при возврате: " + dropped);
+        }
     }
 
     @Override

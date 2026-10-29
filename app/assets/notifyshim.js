@@ -81,13 +81,13 @@
     }
     if (appVisible && document.visibilityState === 'visible') {
       this.__suppressed = true;
-      log('suppressed ' + id + ' «' + this.title + '» — приложение на экране');
+      log('suppressed ' + id + ' «' + this.title + '» (fg=' + appVisible + ', vis=' + document.visibilityState + ')');
       return;
     }
 
     try {
       window.OCMobile.notifyMessage(id, this.title, this.body);
-      log('show ' + id + ' «' + this.title + '»');
+      log('show ' + id + ' «' + this.title + '» (fg=' + appVisible + ', vis=' + document.visibilityState + ')');
     } catch (e) {
       log('show failed: ' + e);
     }
