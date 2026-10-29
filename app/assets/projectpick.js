@@ -4,9 +4,10 @@
  * Родной диалог «Открыть проект» листает файловую систему от HOME сервера
  * (/data/user/0/com.ocmobile/files/home) и не показывает /storage/emulated/0.
  * Скрипт даёт два механизма:
- *   1) window.ocmPickProject(path) — программно открыть диалог, подставить путь
- *      и подтвердить выбор (используется после нашего FolderPickerActivity);
- *   2) плавающая кнопка «Папка», открывающая наш нативный пикер.
+ *   1) перехват тапа по пункту меню «Добавить проект» — вместо родного диалога
+ *      открывается наш FolderPickerActivity (виден и /storage/emulated/0);
+ *   2) window.ocmPickProject(path) — программно открыть диалог, подставить путь
+ *      и подтвердить выбор (вызывается после возврата из нашего пикера).
  */
 (function () {
     if (window.__ocmProjectPick) return;
@@ -115,52 +116,72 @@
     /** Выбрать папку проекта в UI opencode. Возвращает статус строкой. */
     window.ocmPickProject = async function (path) {
         if (!path) return 'no-path';
+        pending = false;
+        bypass = true;
         log('start ' + path);
-        if (!(await openDialog())) return 'no-dialog';
-        var d = dialog();
-        var input = pathInput(d);
-        if (!input) {
-            log('нет поля пути');
-            return 'no-input';
-        }
-        setPath(input, path);
-        await sleep(800);
-        if (!clickText('Выбрать папку')) {
-            log('нет кнопки подтверждения');
-            return 'no-confirm';
-        }
-        await sleep(900);
-        log('project added: ' + path);
-        return 'ok';
-    };
-
-    /** Плавающая кнопка запуска нативного пикера. */
-    window.ocmInjectFolderButton = function () {
-        if (document.getElementById('ocm-folder-btn')) return;
-        if (!document.body) return;
-        var b = document.createElement('button');
-        b.id = 'ocm-folder-btn';
-        b.type = 'button';
-        b.textContent = 'Папка';
-        b.title = 'Выбрать папку проекта';
-        b.style.cssText = 'position:fixed;right:14px;bottom:88px;z-index:2147483000;' +
-            'padding:10px 14px;border-radius:999px;border:1px solid #30363d;background:#21262d;' +
-            'color:#e6edf3;font:600 13px/1 system-ui,-apple-system,sans-serif;' +
-            'box-shadow:0 4px 14px rgba(0,0,0,.45);';
-        b.addEventListener('click', function (ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            try {
-                OCMobile.pickFolder();
-            } catch (e) {
-                log('pickFolder error ' + e);
+        try {
+            if (!(await openDialog())) return 'no-dialog';
+            var d = dialog();
+            var input = pathInput(d);
+            if (!input) {
+                log('нет поля пути');
+                return 'no-input';
             }
-        });
-        document.body.appendChild(b);
+            setPath(input, path);
+            await sleep(800);
+            if (!clickText('Выбрать папку')) {
+                log('нет кнопки подтверждения');
+                return 'no-confirm';
+            }
+            await sleep(900);
+            log('project added: ' + path);
+            return 'ok';
+        } finally {
+            bypass = false;
+        }
     };
 
-    if (location.protocol === 'http:' || location.protocol === 'https:') {
-        if (document.body) window.ocmInjectFolderButton();
-        else document.addEventListener('DOMContentLoaded', window.ocmInjectFolderButton);
+    /** Идёт наш программный сценарий — перехватчик пропускает клики в UI. */
+    var bypass = false;
+    /** Нативный пикер уже вызван, ждём результат. */
+    var pending = false;
+
+    /** Пункт меню «Добавить проект», в который пришёлся клик. */
+    function addProjectHit(target) {
+        var els = leaves('Добавить проект');
+        for (var i = 0; i < els.length; i++) {
+            if (els[i] === target || (target && els[i].contains(target))) return els[i];
+        }
+        return null;
     }
+
+    // Вместо родного диалога opencode открываем свой пикер: он умеет
+    // /storage/emulated/0 и Storage Access Framework.
+    document.addEventListener('click', function (ev) {
+        if (bypass) return;
+        // Быстрый отсев: подпись пункта длиннее одного слова, поэтому
+        // проверяем текст цели, а не сканируем весь документ.
+        if (String((ev.target && ev.target.textContent) || '').indexOf('Добавить проект') < 0) return;
+        if (!addProjectHit(ev.target)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (pending) return;
+        pending = true;
+        // Страховка, если активность закрылась не через onActivityResult.
+        setTimeout(function () { pending = false; }, 20000);
+        log('пункт «Добавить проект» -> нативный выбор папки');
+        try {
+            OCMobile.pickFolder();
+        } catch (e) {
+            pending = false;
+            log('pickFolder error ' + e);
+        }
+    }, true);
+
+    /** Возврат из пикера: путь обрабатывает Java (projectPick), здесь — отмена. */
+    window.ocmOnFolderPicked = function (path) {
+        pending = false;
+        log(path ? 'picked ' + path : 'выбор отменён');
+    };
 })();

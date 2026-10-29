@@ -64,7 +64,11 @@ function evaluate(wsUrl, expression) {
     else if (args[i] === '--json') asJson = true;
     else exprParts.push(args[i]);
   }
-  const expression = exprParts.join(' ');
+  let expression = exprParts.join(' ');
+  // "@путь" — взять выражение из файла (удобно для длинного JS и кавычек).
+  if (expression.startsWith('@')) {
+    expression = require('fs').readFileSync(expression.slice(1), 'utf8');
+  }
   if (!expression) {
     console.error('нужно JS-выражение');
     process.exit(2);

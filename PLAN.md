@@ -155,8 +155,8 @@ filesDir/
 **DoD:** UI открывается авторизованным, проект создаётся, перезагрузка не ломает вход.
 
 ### Этап 4. Выбор папки (1–2 дня)
-`FolderPickerActivity` + `WebBridge.pickFolder`, кнопка в UI, запись выбранного пути,
-`POST /api/location`.
+`FolderPickerActivity` + `WebBridge.pickFolder`, перехват пункта меню «Добавить проект»
+(вместо плавающей кнопки), запись выбранного пути, `POST /api/location`.
 
 **DoD:** можно выбрать `/storage/emulated/0/...` без вписывания пути вручную.
 

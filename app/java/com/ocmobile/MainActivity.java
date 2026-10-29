@@ -438,7 +438,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         web.evaluateJavascript(js, value -> Log.i(TAG, "autoconnect " + target + " -> " + value));
     }
 
-    /** Подключает assets/projectpick.js: плавающая кнопка «Папка» и ocmPickProject(). */
+    /** Подключает assets/projectpick.js: перехват «Добавить проект» и ocmPickProject(). */
     private void injectProjectPick() {
         if (projectPickJs == null) {
             try (java.io.InputStream in = getAssets().open("projectpick.js")) {
