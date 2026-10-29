@@ -3,6 +3,7 @@
     <string name="app_name">OC Mobile</string>
     <string name="status_preparing">Подготовка рантайма…</string>
     <string name="runtime_unavailable">Рантайм не установлен</string>
+    <string name="notif_ready">Работает в фоне</string>
 
     <!-- Выбор папки -->
     <string name="folder_picker_pick">Выбрать</string>

@@ -230,7 +230,7 @@ public class RuntimeService extends Service {
             startEventStream("http://127.0.0.1:" + port, password);
             bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
             maybeCheckUpdates(paths, false);
-            updateNotification("Сервер работает (порт " + port + ")");
+            updateNotification(getString(R.string.notif_ready));
             Log.i(TAG, "runtime ready: " + url + (selfTest.ok ? "" : " (shell без proot)"));
         } catch (Throwable t) {
             Log.e(TAG, "bootstrap failed", t);
@@ -418,7 +418,7 @@ public class RuntimeService extends Service {
                 : new Notification.Builder(this);
         return b.setContentTitle("OC Mobile")
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(R.drawable.ic_stat_oc)
                 .setOngoing(true)
                 .setContentIntent(pi)
                 .build();
