@@ -34,6 +34,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     private boolean bootstrapLoaded = false;
     private String pendingUrl = null;
+    private String autoconnectJs = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
 
     @Override
@@ -259,6 +260,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return;
                 }
                 Log.i(TAG, "page finished: " + url);
+                autoconnect(url);
                 view.evaluateJavascript(
                         "(function(){try{OCMobile.log('ui loaded title='+document.title+' url='+location.href"
                                 + "+' text='+(document.body?document.body.innerText.trim().length:0)"
@@ -381,6 +383,52 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private void evaluateBootstrapState() {
         String js = "window.ocmSetState && window.ocmSetState(" + lastStateJson + ");";
         web.evaluateJavascript(js, null);
+    }
+
+    /**
+     * Программно подключает веб-UI к встроенному серверу.
+     *
+     * Первый запуск UI показывает экран «Connect to server»: запись сервера с
+     * паролем ещё не сохранена, health-запрос /api/info уходит без Authorization
+     * и получает 401. Адрес и пароль у приложения есть, поэтому заполняем экран
+     * из JS (см. assets/autoconnect.js). После успешной проверки UI сам сохраняет
+     * запись сервера, и при следующих запусках гейт не появляется.
+     */
+    private void autoconnect(String pageUrl) {
+        final String password = serverPassword();
+        if (password == null || password.isEmpty()) {
+            return;
+        }
+        if (autoconnectJs == null) {
+            try (java.io.InputStream in = getAssets().open("autoconnect.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                autoconnectJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "autoconnect: нет ассета autoconnect.js: " + e);
+                return;
+            }
+        }
+        String base = pageUrl == null ? "" : pageUrl;
+        int hash = base.indexOf('#');
+        if (hash >= 0) {
+            base = base.substring(0, hash);
+        }
+        int query = base.indexOf('?');
+        if (query >= 0) {
+            base = base.substring(0, query);
+        }
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        final String target = base;
+        String js = "window.OCM_SEED={url:" + quote(target) + ",password:" + quote(password) + "};\n"
+                + autoconnectJs;
+        web.evaluateJavascript(js, value -> Log.i(TAG, "autoconnect " + target + " -> " + value));
     }
 
     private static String quote(String s) {

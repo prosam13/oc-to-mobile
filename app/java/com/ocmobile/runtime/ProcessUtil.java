@@ -54,6 +54,58 @@ public final class ProcessUtil {
         }
     }
 
+    /**
+     * Убивает процессы своего uid, в командной строке которых встречается needle.
+     * Нужно для осиротевших серверов: после force-stop приложения дочерний
+     * opencode продолжает жить и держит порт, из-за чего адрес сервера меняется.
+     * Возвращает число убитых.
+     */
+    public static int killMatching(String needle) {
+        if (needle == null || needle.isEmpty()) {
+            return 0;
+        }
+        int killed = 0;
+        String[] entries = new File("/proc").list();
+        if (entries == null) {
+            return 0;
+        }
+        int self = android.os.Process.myPid();
+        for (String entry : entries) {
+            int pid;
+            try {
+                pid = Integer.parseInt(entry);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (pid <= 1 || pid == self) {
+                continue;
+            }
+            String cmdline = readCmdline(pid);
+            if (cmdline == null || cmdline.indexOf(needle) < 0) {
+                continue;
+            }
+            if (cmdline.indexOf("serve") < 0) {
+                continue;
+            }
+            Log.i(TAG, "убиваю осиротевший сервер pid=" + pid);
+            killQuietly(pid);
+            killed++;
+        }
+        return killed;
+    }
+
+    private static String readCmdline(int pid) {
+        try {
+            byte[] raw = SessionStore.readAll(new File("/proc/" + pid + "/cmdline"));
+            if (raw == null || raw.length == 0) {
+                return null;
+            }
+            return new String(raw, "UTF-8").replace('\0', ' ');
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** Последние N строк из файла — для экрана ошибки и уведомлений. */
     public static String tail(File file, int maxLines, int maxChars) {
         if (file == null || !file.isFile()) {

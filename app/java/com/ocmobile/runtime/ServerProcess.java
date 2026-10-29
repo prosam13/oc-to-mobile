@@ -43,6 +43,7 @@ public final class ServerProcess {
     private Process process;
     private int pid = -1;
     private int port = -1;
+    private int preferredPort = 0;
     private String lastInfo;
     private File logFile;
     private Thread pump;
@@ -59,6 +60,18 @@ public final class ServerProcess {
 
     public int port() {
         return port;
+    }
+
+    /**
+     * Порт, который сервер занимал в прошлый раз. Если он свободен — будет
+     * использован снова, чтобы адрес не менялся между запусками.
+     */
+    public void setPreferredPort(int value) {
+        preferredPort = value;
+    }
+
+    public int preferredPort() {
+        return preferredPort;
     }
 
     public String lastInfo() {
@@ -92,7 +105,7 @@ public final class ServerProcess {
         ProcessUtil.executable(binary);
 
         for (int attempt = 1; attempt <= START_ATTEMPTS; attempt++) {
-            int chosen = PortAllocator.allocate();
+            int chosen = PortAllocator.allocate(attempt == 1 ? preferredPort : 0);
             Log.i(TAG, "старт сервера: попытка " + attempt + ", порт " + chosen);
             String info = tryStart(binary, chosen, password, shell);
             if (info != null) {

@@ -173,12 +173,27 @@ public class RuntimeService extends Service {
             publish(bus, RuntimeBus.State.STARTING, "Запуск сервера…");
             SessionStore sessions = new SessionStore(paths);
             String password = sessions.password();
+            // После force-stop дочерний opencode остаётся жив и держит порт: адрес менялся
+            // на каждом старте. Убиваем своих осиротевших, чтобы сохранить стабильный URL.
+            int orphans = ProcessUtil.killMatching("/com.ocmobile/");
+            if (orphans > 0) {
+                Log.i(TAG, "осиротевших серверов убито: " + orphans);
+                try {
+                    Thread.sleep(400);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             server = new ServerProcess(paths, new ServerProcess.LogListener() {
                 @Override
                 public void onLog(String line) {
                     // поток лога уже пишется в файл; здесь только точка расширения
                 }
             });
+            // Порт прошлого запуска: стабильный адрес сервера важен для веб-UI,
+            // который хранит сервер по ключу-URL. Занят — выделится новый.
+            server.setPreferredPort(prefs().getInt(AppConfig.PREF_LAST_PORT, 0));
+            Log.i(TAG, "stable port: pref=" + server.preferredPort());
             String info = server.start(password, shell.getAbsolutePath());
             if (info == null && appliedThisRun) {
                 // Этап 6: после обновления сервер не поднялся — откат и одна повторная попытка.
@@ -191,6 +206,7 @@ public class RuntimeService extends Service {
                     public void onLog(String line) {
                     }
                 });
+                server.setPreferredPort(prefs().getInt(AppConfig.PREF_LAST_PORT, 0));
                 info = server.start(password, shell.getAbsolutePath());
             }
             if (info == null) {
