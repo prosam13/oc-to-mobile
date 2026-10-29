@@ -76,6 +76,27 @@
         input.blur();
     }
 
+    /**
+     * На время программного выбора родной диалог opencode невидим:
+     * пользователь не должен видеть, как он открывается и закрывается.
+     */
+    var hideStyle = null;
+
+    function hideDialog() {
+        if (hideStyle || !document.head) return;
+        hideStyle = document.createElement('style');
+        hideStyle.textContent =
+            '[data-component="dialog-v2"],[data-slot="dialog-overlay"],[role="dialog"]' +
+            '{opacity:0!important;pointer-events:none!important}';
+        document.head.appendChild(hideStyle);
+    }
+
+    function showDialog() {
+        if (!hideStyle) return;
+        if (hideStyle.parentNode) hideStyle.parentNode.removeChild(hideStyle);
+        hideStyle = null;
+    }
+
     function menuOpen(dd) {
         if (!dd) return false;
         var exp = dd.getAttribute('aria-expanded');
@@ -118,6 +139,7 @@
         if (!path) return 'no-path';
         pending = false;
         bypass = true;
+        hideDialog();
         log('start ' + path);
         try {
             if (!(await openDialog())) return 'no-dialog';
@@ -137,6 +159,7 @@
             log('project added: ' + path);
             return 'ok';
         } finally {
+            showDialog();
             bypass = false;
         }
     };

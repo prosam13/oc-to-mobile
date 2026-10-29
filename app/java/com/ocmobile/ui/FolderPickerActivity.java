@@ -111,6 +111,13 @@ public class FolderPickerActivity extends Activity {
             }
         });
 
+        findViewById(R.id.cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancel();
+            }
+        });
+
         findViewById(R.id.request_access).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

@@ -310,7 +310,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             return;
         }
         bootstrapLoaded = false;
-        showStatus("Загрузка UI: " + url);
         web.loadUrl(url);
     }
 
@@ -345,6 +344,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         status.setVisibility(View.VISIBLE);
     }
 
+    private void hideStatus() {
+        status.setVisibility(View.GONE);
+    }
+
     @Override
     public void onRuntimeState(RuntimeBus.State state, String message, String url) {
         final String json = "{\"state\":\"" + state.name() + "\",\"message\":" + quote(message) + "}";
@@ -353,7 +356,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             switch (state) {
                 case READY:
                     progress.setVisibility(View.GONE);
-                    showStatus(message);
+                    // Строку состояния не показываем: UI opencode сам сообщает о готовности.
+                    hideStatus();
                     if (onboardingPending()) {
                         // Первый запуск: не уводим в UI, пока не показан онбординг.
                         if (!bootstrapLoaded) {

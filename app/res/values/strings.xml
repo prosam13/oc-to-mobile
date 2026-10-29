@@ -6,6 +6,7 @@
 
     <!-- Выбор папки -->
     <string name="folder_picker_pick">Выбрать</string>
+    <string name="folder_picker_cancel">Отмена</string>
     <string name="folder_picker_pick_this">Выбрать эту папку</string>
     <string name="folder_picker_up">Вверх</string>
     <string name="folder_picker_empty">Папка пуста</string>
