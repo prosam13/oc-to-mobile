@@ -44,8 +44,8 @@ KS_ALIAS = "ocmobile"
 KS_PASS = "ocmobile"          # dev-ключ; для релизов заменить и хранить вне репозитория
 
 APP_ID = "com.ocmobile"
-DEFAULT_VERSION_CODE = 1
-DEFAULT_VERSION_NAME = "0.1.0"
+DEFAULT_VERSION_CODE = 2
+DEFAULT_VERSION_NAME = "0.1.1"
 
 
 class Fail(Exception):

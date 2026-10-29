@@ -3,7 +3,7 @@ package com.ocmobile;
 /** Сборная конфигурация сборки. Значения, которые меняются без пересборки, живут в prefs/state. */
 public final class AppConfig {
 
-    public static final String VERSION = "0.1.0";
+    public static final String VERSION = "0.1.1";
 
     /** Пакет официального приложения opencode-android — проверяем конфликт портов/пакетов. */
     public static final String OFFICIAL_PACKAGE = "com.opencode";
