@@ -9,3 +9,5 @@ _work/
 *.log
 .gradle/
 local.properties
+# payload рантайма (~344 МБ) в git не хранится — собирается tools/fetch_runtime.py
+app/assets/runtime/
