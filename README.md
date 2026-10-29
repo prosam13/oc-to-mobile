@@ -1,4 +1,4 @@
-# OC Mobile
+# OCmobile
 
 opencode, работающий на телефоне. Не клиент к чужому серверу: и сервер, и агент,
 и вся файловая система проекта живут внутри приложения на устройстве.
@@ -142,6 +142,6 @@ adb shell pm grant com.ocmobile android.permission.POST_NOTIFICATIONS
 
 ## Лицензии
 
-Код OC Mobile — MIT (см. [LICENSE](LICENSE)). Состав сторонних компонентов и их
+Код OCmobile — MIT (см. [LICENSE](LICENSE)). Состав сторонних компонентов и их
 лицензии — в [NOTICES.md](NOTICES.md): opencode MIT, proot GPL-2.0, talloc
 LGPL-3.0, libandroid-shmem BSD-3-Clause, Termux userland — набор лицензий.

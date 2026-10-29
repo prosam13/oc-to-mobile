@@ -92,7 +92,7 @@ public final class Notify {
                 ? new Notification.Builder(c, CHANNEL_MESSAGES)
                 : new Notification.Builder(c);
 
-        String t = title == null || title.isEmpty() ? "OC Mobile" : title;
+        String t = title == null || title.isEmpty() ? "OCmobile" : title;
         b.setContentTitle(t)
                 .setContentText(text("", body))
                 .setStyle(new Notification.BigTextStyle().bigText(text("", body)))

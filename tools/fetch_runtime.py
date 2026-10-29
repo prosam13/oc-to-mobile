@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Собирает офлайн-payload рантайма для OC Mobile (ARM64) в app/assets/runtime/<abi>/.
+"""Собирает офлайн-payload рантайма для OCmobile (ARM64) в app/assets/runtime/<abi>/.
 
 Запускается на ПК. Качает:
   1. Termux bootstrap (github releases)
@@ -259,7 +259,7 @@ def check_elf(name: str, data: bytes) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Сборка офлайн-payload рантайма OC Mobile")
+    ap = argparse.ArgumentParser(description="Сборка офлайн-payload рантайма OCmobile")
     ap.add_argument("--abi", default="arm64-v8a")
     ap.add_argument("--force", action="store_true", help="перекачать из кэша")
     args = ap.parse_args()

@@ -38,7 +38,7 @@ public final class GuestShell {
     public static File write(Paths paths) throws IOException {
         StringBuilder s = new StringBuilder();
         s.append("#!/system/bin/sh\n");
-        s.append("# Сгенерировано OC Mobile при запуске. Не редактировать — файл перезаписывается.\n");
+        s.append("# Сгенерировано OCmobile при запуске. Не редактировать — файл перезаписывается.\n");
         s.append("# Рецепт сверен с рабочим tixyq/opencode-android (writeOcShell).\n");
         s.append("B=$(dirname \"$0\")\n");
         s.append("F='").append(paths.files.getAbsolutePath()).append("'\n");
