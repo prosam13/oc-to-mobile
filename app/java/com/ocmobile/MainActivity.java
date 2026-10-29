@@ -35,6 +35,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private boolean bootstrapLoaded = false;
     private String pendingUrl = null;
     private String autoconnectJs = null;
+    private String projectPickJs = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
 
     @Override
@@ -127,6 +128,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         String js = "window.ocmOnFolderPicked && window.ocmOnFolderPicked("
                 + (path == null ? "null" : quote(path)) + "," + canWrite + ")";
         Log.i(TAG, "picked folder: " + (path == null ? "<отменено>" : path) + " canWrite=" + canWrite);
+        if (web != null && path != null && !bootstrapLoaded) {
+            // В UI opencode своего обработчика нет — выбираем папку в его диалоге.
+            projectPick(path);
+            return;
+        }
         if (web != null) {
             web.evaluateJavascript(js, null);
         }
@@ -261,6 +267,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 }
                 Log.i(TAG, "page finished: " + url);
                 autoconnect(url);
+                injectProjectPick();
                 view.evaluateJavascript(
                         "(function(){try{OCMobile.log('ui loaded title='+document.title+' url='+location.href"
                                 + "+' text='+(document.body?document.body.innerText.trim().length:0)"
@@ -429,6 +436,32 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         String js = "window.OCM_SEED={url:" + quote(target) + ",password:" + quote(password) + "};\n"
                 + autoconnectJs;
         web.evaluateJavascript(js, value -> Log.i(TAG, "autoconnect " + target + " -> " + value));
+    }
+
+    /** Подключает assets/projectpick.js: плавающая кнопка «Папка» и ocmPickProject(). */
+    private void injectProjectPick() {
+        if (projectPickJs == null) {
+            try (java.io.InputStream in = getAssets().open("projectpick.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                projectPickJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "projectpick: нет ассета projectpick.js: " + e);
+                return;
+            }
+        }
+        web.evaluateJavascript(projectPickJs, null);
+    }
+
+    /** Выбрать папку проекта в родном диалоге UI opencode (после нашего пикера). */
+    private void projectPick(String path) {
+        injectProjectPick();
+        String js = "window.ocmPickProject && window.ocmPickProject(" + quote(path) + ")";
+        web.evaluateJavascript(js, value -> Log.i(TAG, "projectpick " + path + " -> " + value));
     }
 
     private static String quote(String s) {
