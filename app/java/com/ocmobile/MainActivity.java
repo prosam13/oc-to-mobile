@@ -20,6 +20,8 @@ import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import com.ocmobile.runtime.HttpProbe;
+
 /** WebView-хост: грузит Bootstrap-страницу, ждёт готовности сервера и открывает UI. */
 public class MainActivity extends Activity implements RuntimeBus.Listener {
 
@@ -45,6 +47,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private boolean foreground = false;
     private android.content.BroadcastReceiver closedReceiver = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
+    /** Готовые (дополненные) чанки русской локали: url -> js. */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> i18nCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** Чанки локали, которые патчить не нужно (feature-словари с плоскими ключами). */
+    private final java.util.Set<String> i18nSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -320,6 +327,18 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
+            @SuppressWarnings("deprecation")
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                return interceptRussianChunk(Uri.parse(url));
+            }
+
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view,
+                                                                             WebResourceRequest request) {
+                return interceptRussianChunk(request.getUrl());
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return openExternally(request.getUrl());
             }
@@ -369,6 +388,50 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         });
 
         web.loadUrl(BOOTSTRAP_URL);
+    }
+
+    /**
+     * Дополняет чанк русской локали нашими переводами (см. I18nPatch).
+     * Оригинал берём с того же адреса с Basic-авторизацией, поэтому чужие
+     * строки всегда актуальны, а патч добавляет только отсутствующие ключи.
+     */
+    private android.webkit.WebResourceResponse interceptRussianChunk(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String path = uri.getPath();
+        if (!I18nPatch.isRussianChunk(path)) {
+            return null;
+        }
+        String json = I18nPatch.json(this);
+        if (json == null) {
+            return null;
+        }
+        String url = uri.toString();
+        if (i18nSkip.contains(url)) {
+            return null;
+        }
+        String js = i18nCache.get(url);
+        if (js == null) {
+            String original = HttpProbe.get(url, serverPassword());
+            if (original == null) {
+                Log.w(TAG, "i18n: оригинал недоступен, отдаём как есть: " + path);
+                return null;
+            }
+            js = I18nPatch.apply(original, json);
+            if (js == null) {
+                // Feature-чанк локали: плоский словарь своего namespace, патч не нужен —
+                // запоминаем и больше не трогаем, WebView загрузит ресурс сам.
+                i18nSkip.add(url);
+                return null;
+            }
+            i18nCache.put(url, js);
+            java.nio.charset.Charset utf8 = java.nio.charset.Charset.forName("UTF-8");
+            Log.i(TAG, "i18n: патч применён к " + path + " (" + original.getBytes(utf8).length + " -> "
+                    + js.getBytes(utf8).length + " байт)");
+        }
+        return new android.webkit.WebResourceResponse("application/javascript", "UTF-8",
+                new java.io.ByteArrayInputStream(js.getBytes(java.nio.charset.Charset.forName("UTF-8"))));
     }
 
     /** Возвращает true, если ссылку надо открыть вне приложения. */

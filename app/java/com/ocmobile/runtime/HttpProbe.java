@@ -124,6 +124,37 @@ public final class HttpProbe {
     }
 
     /**
+     * Произвольный GET с Basic-авторизацией. Возвращает тело при 200, иначе null.
+     * Используется для получения статики UI (чанки локали) перед её доработкой.
+     */
+    public static String get(String url, String password) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setUseCaches(false);
+            if (password != null && !password.isEmpty()) {
+                c.setRequestProperty("Authorization", "Basic " + basic(user(), password));
+            }
+            int code = c.getResponseCode();
+            if (code == 200) {
+                return read(c.getInputStream());
+            }
+            Log.d(TAG, "GET " + url + " -> HTTP " + code);
+            return null;
+        } catch (IOException e) {
+            Log.w(TAG, "GET " + url + ": " + e);
+            return null;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    /**
      * Ждёт готовности сервера. Возвращает тело /api/info или null по таймауту.
      * Прерывается, если снаружи isCancelled() == true (процесс уже умер).
      */
