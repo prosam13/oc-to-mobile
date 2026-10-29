@@ -75,19 +75,34 @@
         input.blur();
     }
 
+    function menuOpen(dd) {
+        if (!dd) return false;
+        var exp = dd.getAttribute('aria-expanded');
+        if (exp === 'true') return true;
+        // Меню могло остаться открытым от предыдущего действия.
+        return leaves('Добавить проект').length > 0;
+    }
+
     async function openDialog() {
         if (dialog()) return true;
         var dd = document.querySelector('[data-component="home-projects-dropdown"]');
         if (dd) {
-            dd.click();
+            if (!menuOpen(dd)) dd.click();
         } else if (!clickText('Все проекты')) {
             log('нет выпадающего списка проектов');
             return false;
         }
         await sleep(450);
         if (!clickText('Добавить проект')) {
-            log('нет пункта «Добавить проект»');
-            return false;
+            // Меню могло быть закрыто кликом — пробуем ещё раз.
+            if (dd) {
+                if (!menuOpen(dd)) dd.click();
+                await sleep(450);
+            }
+            if (!clickText('Добавить проект')) {
+                log('нет пункта «Добавить проект»');
+                return false;
+            }
         }
         for (var i = 0; i < 24; i++) {
             await sleep(150);
