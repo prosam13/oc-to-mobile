@@ -36,6 +36,14 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private String pendingUrl = null;
     private String autoconnectJs = null;
     private String projectPickJs = null;
+    private String notifyShimJs = null;
+    /** Идентификатор уведомления из тапа по системному уведомлению ждёт загрузки UI. */
+    private String pendingNotifyClick = null;
+    /** Страница UI opencode загружена — можно отдавать ей события. */
+    private boolean serverPageLoaded = false;
+    /** Activity видна пользователю (onResume..onPause). */
+    private boolean foreground = false;
+    private android.content.BroadcastReceiver closedReceiver = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
 
     @Override
@@ -52,6 +60,68 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
         RuntimeBus.get().add(this);
         RuntimeService.start(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        registerClosedReceiver();
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        unregisterClosedReceiver();
+        super.onPause();
+    }
+
+    /** Приложение на переднем плане: уведомления из UI не нужны, пользователь и так смотрит. */
+    public boolean isForeground() {
+        return foreground;
+    }
+
+    /**
+     * Смахнутое уведомление: PermissionReceiver переиздаёт ACTION_CLOSED без компонента,
+     * ловим здесь и сообщаем веб-UI (Notification#onclose).
+     */
+    private void registerClosedReceiver() {
+        if (closedReceiver != null) {
+            return;
+        }
+        closedReceiver = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(android.content.Context context, Intent intent) {
+                final String id = intent.getStringExtra(Notify.EXTRA_NOTIFY_ID);
+                Log.i(TAG, "notify dismissed: " + id);
+                if (id == null || web == null) {
+                    return;
+                }
+                web.evaluateJavascript(
+                        "window.__ocmNotifyDismiss && window.__ocmNotifyDismiss(" + quote(id) + ")",
+                        null);
+            }
+        };
+        android.content.IntentFilter filter =
+                new android.content.IntentFilter(Notify.ACTION_CLOSED);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(closedReceiver, filter,
+                    android.content.Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(closedReceiver, filter);
+        }
+    }
+
+    private void unregisterClosedReceiver() {
+        if (closedReceiver == null) {
+            return;
+        }
+        try {
+            unregisterReceiver(closedReceiver);
+        } catch (IllegalArgumentException e) {
+            Log.w(TAG, "receiver уже снят: " + e);
+        }
+        closedReceiver = null;
     }
 
     @Override
@@ -139,6 +209,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     private void handleIntent(Intent intent) {
+        String notifyClick = intent.getStringExtra(Notify.EXTRA_NOTIFY_CLICK);
+        if (notifyClick != null && !notifyClick.isEmpty()) {
+            pendingNotifyClick = notifyClick;
+            Log.i(TAG, "notify click pending: " + notifyClick);
+            deliverNotifyClick();
+        }
         if (intent == null) {
             return;
         }
@@ -268,6 +344,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 Log.i(TAG, "page finished: " + url);
                 autoconnect(url);
                 injectProjectPick();
+                injectNotifyShim();
+                serverPageLoaded = true;
+                deliverNotifyClick();
                 view.evaluateJavascript(
                         "(function(){try{OCMobile.log('ui loaded title='+document.title+' url='+location.href"
                                 + "+' text='+(document.body?document.body.innerText.trim().length:0)"
@@ -310,6 +389,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             return;
         }
         bootstrapLoaded = false;
+        serverPageLoaded = false;
         web.loadUrl(url);
     }
 
@@ -466,6 +546,40 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         injectProjectPick();
         String js = "window.ocmPickProject && window.ocmPickProject(" + quote(path) + ")";
         web.evaluateJavascript(js, value -> Log.i(TAG, "projectpick " + path + " -> " + value));
+    }
+
+    /**
+     * Подключает assets/notifyshim.js: реализация Web Notification API поверх
+     * системных уведомлений Android (веб-UI opencode шлёт «ответ готов», «ошибка»).
+     */
+    private void injectNotifyShim() {
+        if (notifyShimJs == null) {
+            try (java.io.InputStream in = getAssets().open("notifyshim.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                notifyShimJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "notify: нет ассета notifyshim.js: " + e);
+                return;
+            }
+        }
+        web.evaluateJavascript(notifyShimJs, null);
+    }
+
+    /** Тап по системному уведомлению: отдаём клик в UI (переход на нужную сессию). */
+    private void deliverNotifyClick() {
+        if (pendingNotifyClick == null || web == null || !serverPageLoaded) {
+            return;
+        }
+        final String id = pendingNotifyClick;
+        pendingNotifyClick = null;
+        web.evaluateJavascript(
+                "window.__ocmNotifyClick && window.__ocmNotifyClick(" + quote(id) + ");",
+                value -> Log.i(TAG, "notify click " + id + " -> " + value));
     }
 
     private static String quote(String s) {

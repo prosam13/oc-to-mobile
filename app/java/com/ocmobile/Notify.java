@@ -20,11 +20,16 @@ public final class Notify {
 
     public static final String CHANNEL_RUNTIME = "runtime";
     public static final String CHANNEL_PERMISSIONS = "permissions";
+    public static final String CHANNEL_MESSAGES = "messages";
 
     public static final String ACTION_DECISION = "com.ocmobile.DECISION";
+    public static final String ACTION_CLOSED = "com.ocmobile.NOTIFY_CLOSED";
     public static final String EXTRA_DECISION = "decision";   // once|always|reject
     public static final String EXTRA_SESSION = "sessionID";
     public static final String EXTRA_REQUEST = "requestID";
+    /** Идентификатор уведомления из JS (Web Notification API → notifyshim.js). */
+    public static final String EXTRA_NOTIFY_CLICK = "notifyClick";
+    public static final String EXTRA_NOTIFY_ID = "notifyID";
 
     private static final int MAX_DETAIL = 120;
 
@@ -50,6 +55,68 @@ public final class Notify {
                 "Рантайм", NotificationManager.IMPORTANCE_LOW);
         rt.setDescription("Состояние локального сервера opencode");
         nm.createNotificationChannel(rt);
+        NotificationChannel msg = new NotificationChannel(CHANNEL_MESSAGES,
+                "Ответы агента", NotificationManager.IMPORTANCE_HIGH);
+        msg.setDescription("Агент завершил ответ, задал вопрос или упал с ошибкой");
+        msg.enableVibration(true);
+        nm.createNotificationChannel(msg);
+    }
+
+    /** Стабильный id уведомления: своё пространство, чтобы не пересечься с запросами разрешения. */
+    private static int idOf(String key) {
+        return 0x4D000000 ^ (key == null ? 0 : key.hashCode());
+    }
+
+    /**
+     * Уведомление из веб-UI (Web Notification API, см. assets/notifyshim.js):
+     * «Ответ готов», «Вопрос», «Ошибка сессии».
+     */
+    public static void message(Context c, String jsId, String title, String body) {
+        ensureChannels(c);
+        String key = jsId == null || jsId.isEmpty() ? "ocm-message" : jsId;
+
+        Intent open = new Intent(c, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_NOTIFY_CLICK, key);
+        PendingIntent contentPi = PendingIntent.getActivity(c, idOf(key), open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Intent closed = new Intent(c, PermissionReceiver.class)
+                .setAction(ACTION_CLOSED)
+                .setData(Uri.parse("ocm://notify-closed/" + key))
+                .putExtra(EXTRA_NOTIFY_ID, key);
+        PendingIntent deletePi = PendingIntent.getBroadcast(c, idOf(key), closed,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(c, CHANNEL_MESSAGES)
+                : new Notification.Builder(c);
+
+        String t = title == null || title.isEmpty() ? "OC Mobile" : title;
+        b.setContentTitle(t)
+                .setContentText(text("", body))
+                .setStyle(new Notification.BigTextStyle().bigText(text("", body)))
+                .setSmallIcon(R.drawable.ic_stat_oc)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setContentIntent(contentPi)
+                .setDeleteIntent(deletePi);
+
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(idOf(key), b.build());
+            Log.i(TAG, "message notification: id=" + key + " title=" + t);
+        }
+    }
+
+    /** Снимает уведомление, закрытое из JS (Notification#close()). */
+    public static void cancelMessage(Context c, String jsId) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null && jsId != null && !jsId.isEmpty()) {
+            nm.cancel(idOf(jsId));
+        }
     }
 
     /** Показывает уведомление о запросе разрешения с тремя кнопками решения. */
@@ -123,7 +190,7 @@ public final class Notify {
         if (d.length() > MAX_DETAIL) {
             d = d.substring(0, MAX_DETAIL) + "…";
         }
-        String body = a + (d.isEmpty() ? "" : ": " + d);
+        String body = (a.isEmpty() || d.isEmpty()) ? (a + d) : (a + ": " + d);
         return body.length() > MAX_DETAIL ? body.substring(0, MAX_DETAIL) + "…" : body;
     }
 }

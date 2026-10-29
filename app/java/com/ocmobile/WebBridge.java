@@ -121,6 +121,24 @@ public class WebBridge {
         return "";
     }
 
+    /** Системное уведомление из веб-UI (см. assets/notifyshim.js). */
+    @JavascriptInterface
+    public void notifyMessage(String id, String title, String body) {
+        Notify.message(activity, id, title, body);
+    }
+
+    /** Видно ли приложение пользователю прямо сейчас (Activity на переднем плане). */
+    @JavascriptInterface
+    public boolean isForeground() {
+        return ((MainActivity) activity).isForeground();
+    }
+
+    /** Notification#close() — снять уведомление. */
+    @JavascriptInterface
+    public void cancelMessage(String id) {
+        Notify.cancelMessage(activity, id);
+    }
+
     @JavascriptInterface
     public void setServer(String url) {
         Context ctx = activity.getApplicationContext();

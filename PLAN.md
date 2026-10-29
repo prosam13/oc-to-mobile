@@ -194,6 +194,31 @@ opencode (upstream) — вне этого репозитория.
 
 **DoD:** запрос разрешения закрывается из шторки.
 
+**Сделано.**
+
+- *Запросы разрешения* — `RuntimeService.startEventStream()` ловит `permission.asked`
+  по SSE и строит уведомление с тремя действиями (Разрешить / Всегда / Запретить);
+  `PermissionReceiver` отвечает серверу через `HttpProbe.replyUrl()` без запуска UI.
+- *Завершение ответа* — веб-UI opencode уведомляет через стандартный **Web Notification
+  API** (`platform.notify` в чанке хоста). В Android WebView этого API нет, поэтому UI
+  молча выходил на `'Notification' in window`. Реализован шим `app/assets/notifyshim.js`:
+  конструктор `Notification`, `permission`, `requestPermission`, `close`,
+  `onclick`/`onclose`, мост `OCMobile.notifyMessage/cancelMessage` → `Notify.message()`
+  (канал `messages`, IMPORTANCE_HIGH, `BigTextStyle`, `AUTO_CANCEL`).
+- *Тап по уведомлению* — `contentIntent` открывает `MainActivity` с
+  `EXTRA_NOTIFY_CLICK`; после загрузки UI вызывается `window.__ocmNotifyClick(id)`,
+  и UI сам переводит на нужную сессию своим обработчиком. Смахивание в шторке
+  (`deleteIntent` → `ACTION_CLOSED` → `__ocmNotifyDismiss`) синхронизирует состояние.
+- *Не беспокоить, когда приложение на экране.* UI решает по
+  `document.visibilityState && document.hasFocus()`, но в WebView `hasFocus()` **всегда
+  false** — без правки уведомление приходило бы и при открытом приложении. Шим
+  дополнительно спрашивает `OCMobile.isForeground()` (Activity `onResume`/`onPause`)
+  и подавляет показ.
+
+**Проверено на устройстве:** `session.execution.succeeded` при приложении в фоне →
+уведомление «Ответ готов» + название сессии; при приложении на экране → `suppressed`;
+тап доставляет клик в UI (`NOTIFY-CLICK-OK`), смахивание → `onclose`.
+
 ### Этап 6. Обновления (1–2 дня)
 Проверка версии сервера, скачивание, SHA256, staged, применение при старте,
 откат при неудаче.

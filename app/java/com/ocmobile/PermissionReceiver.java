@@ -21,6 +21,17 @@ public class PermissionReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         Log.i(TAG, "permission receiver: intent=" + intent);
+        if (Notify.ACTION_CLOSED.equals(intent.getAction())) {
+            // Уведомление смахнули в шторке: явный intent пришёл только нам —
+            // переиздаём без компонента, чтобы его поймал получатель в MainActivity
+            // и сообщил веб-UI (Notification#onclose).
+            String id = intent.getStringExtra(Notify.EXTRA_NOTIFY_ID);
+            Intent seen = new Intent(Notify.ACTION_CLOSED)
+                    .setPackage(context.getPackageName())
+                    .putExtra(Notify.EXTRA_NOTIFY_ID, id);
+            context.getApplicationContext().sendBroadcast(seen);
+            return;
+        }
         if (!Notify.ACTION_DECISION.equals(intent.getAction())) {
             Log.i(TAG, "permission receiver: не наш action: " + intent.getAction());
             return;
