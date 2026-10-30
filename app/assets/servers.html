@@ -195,8 +195,8 @@
   <div class="brand">
     <div class="logo">&gt;_</div>
     <div>
-      <h1>Серверы</h1>
-      <p>На этом телефоне или на компьютере в сети</p>
+      <h1>Подключиться</h1>
+      <p>К серверу на этом телефоне или на компьютере в сети</p>
     </div>
   </div>
 
@@ -307,7 +307,7 @@
       top.appendChild(name);
       var badge = document.createElement('span');
       badge.className = 'badge' + (p.local ? ' local' : '');
-      badge.textContent = p.local ? 'телефон' : (p.id === data.active ? 'активен' : 'компьютер');
+      badge.textContent = p.local ? 'телефон' : 'компьютер';
       top.appendChild(badge);
       el.appendChild(top);
 
@@ -327,7 +327,7 @@
       actions.className = 'actions';
 
       var go = document.createElement('button');
-      go.textContent = p.id === data.active ? 'Подключиться' : 'Сделать активным';
+      go.textContent = 'Подключиться';
       go.className = 'primary';
       go.onclick = function () { activate(p.id); };
       actions.appendChild(go);
