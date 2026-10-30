@@ -1,12 +1,23 @@
-package com.ocmobile;
+package com.spz.octomobile;
+
+import android.content.Context;
+import android.util.Log;
 
 /** Сборная конфигурация сборки. Значения, которые меняются без пересборки, живут в prefs/state. */
 public final class AppConfig {
 
-    public static final String VERSION = "0.1.1";
-
     /** Пакет официального приложения opencode-android — проверяем конфликт портов/пакетов. */
     public static final String OFFICIAL_PACKAGE = "com.opencode";
+
+    /** Версия приложения из манифеста — единственный источник (versionName задаёт сборка). */
+    public static String versionName(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            Log.w("OCMobile", "версия недоступна: " + e.getMessage());
+            return "?";
+        }
+    }
 
     /** Таймаут ожидания готовности сервера. */
     public static final long READY_TIMEOUT_MS = 60_000L;

@@ -1,4 +1,4 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import android.system.ErrnoException;
 import android.system.Os;

@@ -1,4 +1,4 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

@@ -1,6 +1,7 @@
-# OCmobile — план своей on-device сборки opencode
+# OC to mobile — план своей on-device сборки opencode
 
-Имя продукта: **OCmobile** (без пробела), пакет — `com.ocmobile`.
+Имя продукта: **OC to mobile**, пакет — `com.spz.octomobile` (сменились в 0.2.0;
+прежний `com.ocmobile` остаётся отдельным приложением со своими данными).
 Цель: полноценное приложение на телефоне — opencode-сервер работает локально,
 UI открывается внутри приложения, агент реально выполняет команды в проектах.
 Не клиент к чужому серверу.
@@ -151,9 +152,9 @@ filesDir/
 #### Shell-окружение: proot и oc-shell
 
 **Проблема (найдена на устройстве).** `GuestShell` запускал proot с корнем
-`-r /data/user/0/com.ocmobile/files`, привязывая только отдельные каталоги:
+`-r /data/user/0/com.spz.octomobile/files`, привязывая только отдельные каталоги:
 `$F/usr`, `$F/home → /home` и `$F/home → /data/data/com.termux/files/home`,
-`$F/tmp → /tmp`. Строковый путь вида `/data/user/0/com.ocmobile/files/home`
+`$F/tmp → /tmp`. Строковый путь вида `/data/user/0/com.spz.octomobile/files/home`
 внутри chroot резолвился заново от нового корня — получался пустой каталог,
 который proot создавал сам. Плюс `HOME` наследовался хостовый. Итог: один и тот же
 путь в shell и в файловых инструментах указывал на разные каталоги

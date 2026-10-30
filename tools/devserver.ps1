@@ -7,7 +7,7 @@ HOME в _work/devhome — никакого общего состояния с о
 
   python tools\build.py --install
   powershell -File tools\devserver.ps1 start
-  adb shell am start -n com.ocmobile/.MainActivity -e server http://10.0.2.2:4199 -e pass devpass123
+  adb shell am start -n com.spz.octomobile/.MainActivity -e server http://10.0.2.2:4199 -e pass devpass123
   powershell -File tools\devserver.ps1 stop
 #>
 param(

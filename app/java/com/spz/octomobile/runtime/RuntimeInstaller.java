@@ -1,4 +1,4 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import android.content.Context;
 import android.content.res.AssetManager;

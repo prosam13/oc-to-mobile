@@ -1,4 +1,4 @@
-package com.ocmobile;
+package com.spz.octomobile;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -12,14 +12,14 @@ import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
-import com.ocmobile.runtime.EventStream;
-import com.ocmobile.runtime.GuestShell;
-import com.ocmobile.runtime.HttpProbe;
-import com.ocmobile.runtime.Paths;
-import com.ocmobile.runtime.ProcessUtil;
-import com.ocmobile.runtime.RuntimeInstaller;
-import com.ocmobile.runtime.ServerProcess;
-import com.ocmobile.runtime.SessionStore;
+import com.spz.octomobile.runtime.EventStream;
+import com.spz.octomobile.runtime.GuestShell;
+import com.spz.octomobile.runtime.HttpProbe;
+import com.spz.octomobile.runtime.Paths;
+import com.spz.octomobile.runtime.ProcessUtil;
+import com.spz.octomobile.runtime.RuntimeInstaller;
+import com.spz.octomobile.runtime.ServerProcess;
+import com.spz.octomobile.runtime.SessionStore;
 
 import java.io.File;
 
@@ -37,8 +37,8 @@ public class RuntimeService extends Service {
     private static final String CHANNEL_ID = "runtime";
     private static final int NOTIFICATION_ID = 1;
 
-    private static final String ACTION_START = "com.ocmobile.action.START";
-    private static final String ACTION_STOP = "com.ocmobile.action.STOP";
+    private static final String ACTION_START = "com.spz.octomobile.action.START";
+    private static final String ACTION_STOP = "com.spz.octomobile.action.STOP";
     public static final String EXTRA_SERVER = "server";
 
     private static final int SHELL_SELFTEST_TIMEOUT_MS = 20000;
@@ -115,12 +115,12 @@ public class RuntimeService extends Service {
             if (prefs().getBoolean(AppConfig.PREF_ROLLBACK_DEBUG, false)) {
                 prefs().edit().putBoolean(AppConfig.PREF_ROLLBACK_DEBUG, false).apply();
                 Log.i(TAG, "update: отладочный откат по запросу из intent");
-                com.ocmobile.runtime.AppUpdater.rollback(pathsAtStart);
+                com.spz.octomobile.runtime.AppUpdater.rollback(pathsAtStart);
             }
-            if (com.ocmobile.runtime.AppUpdater.apply(pathsAtStart)) {
+            if (com.spz.octomobile.runtime.AppUpdater.apply(pathsAtStart)) {
                 appliedThisRun = true;
                 Log.i(TAG, "update: применено при старте, версия "
-                        + com.ocmobile.runtime.AppUpdater.appliedVersion(pathsAtStart));
+                        + com.spz.octomobile.runtime.AppUpdater.appliedVersion(pathsAtStart));
             }
 
             String dev = prefs().getString(AppConfig.PREF_DEV_SERVER, "");
@@ -150,7 +150,7 @@ public class RuntimeService extends Service {
                 fail(bus, "В сборке нет рантайма для " + installer.abi() + ".\n"
                         + "Соберите payload: python tools\\fetch_runtime.py и установите APK с --with-runtime.\n"
                         + "Для отладки UI можно указать внешний сервер:\n"
-                        + "adb shell am start -n com.ocmobile/.MainActivity -e server http://10.0.2.2:4199 -e pass <пароль>");
+                        + "adb shell am start -n com.spz.octomobile/.MainActivity -e server http://10.0.2.2:4199 -e pass <пароль>");
                 return;
             }
 
@@ -175,7 +175,7 @@ public class RuntimeService extends Service {
             String password = sessions.password();
             // После force-stop дочерний opencode остаётся жив и держит порт: адрес менялся
             // на каждом старте. Убиваем своих осиротевших, чтобы сохранить стабильный URL.
-            int orphans = ProcessUtil.killMatching("/com.ocmobile/");
+            int orphans = ProcessUtil.killMatching("/com.spz.octomobile/");
             if (orphans > 0) {
                 Log.i(TAG, "осиротевших серверов убито: " + orphans);
                 try {
@@ -198,7 +198,7 @@ public class RuntimeService extends Service {
             if (info == null && appliedThisRun) {
                 // Этап 6: после обновления сервер не поднялся — откат и одна повторная попытка.
                 Log.w(TAG, "update: сервер не поднялся после обновления, откатываю");
-                com.ocmobile.runtime.AppUpdater.rollback(paths);
+                com.spz.octomobile.runtime.AppUpdater.rollback(paths);
                 appliedThisRun = false;
                 Log.i(TAG, "update: повторная попытка старта после отката");
                 server = new ServerProcess(paths, new ServerProcess.LogListener() {
@@ -262,7 +262,7 @@ public class RuntimeService extends Service {
                         Log.i(TAG, "update: проверка выполнялась менее 24 ч назад, пропускаю");
                         return;
                     }
-                    com.ocmobile.runtime.AppUpdater.Manifest m = com.ocmobile.runtime.AppUpdater.fetch(url);
+                    com.spz.octomobile.runtime.AppUpdater.Manifest m = com.spz.octomobile.runtime.AppUpdater.fetch(url);
                     prefs().edit()
                             .putInt(AppConfig.PREF_UPDATE_CHECKED_AT,
                                     (int) (System.currentTimeMillis() / 1000L))
@@ -271,12 +271,12 @@ public class RuntimeService extends Service {
                         Log.w(TAG, "update: манифест не получен, проверка прервана");
                         return;
                     }
-                    String applied = com.ocmobile.runtime.AppUpdater.appliedVersion(paths);
+                    String applied = com.spz.octomobile.runtime.AppUpdater.appliedVersion(paths);
                     if (m.version != null && m.version.equals(applied)) {
                         Log.i(TAG, "update: версия " + m.version + " уже применена");
                         return;
                     }
-                    boolean ok = com.ocmobile.runtime.AppUpdater.stage(paths, m, null);
+                    boolean ok = com.spz.octomobile.runtime.AppUpdater.stage(paths, m, null);
                     if (ok) {
                         Log.i(TAG, "update: готово к применению при следующем запуске (version "
                                 + m.version + ")");
@@ -307,16 +307,16 @@ public class RuntimeService extends Service {
             @Override
             public void onEvent(String type, String dataJson) {
                 if ("permission.asked".equals(type)) {
-                    String id = com.ocmobile.runtime.Json.str(dataJson, "id");
-                    String sid = com.ocmobile.runtime.Json.str(dataJson, "sessionID");
-                    String action = com.ocmobile.runtime.Json.str(dataJson, "action");
-                    String msg = com.ocmobile.runtime.Json.str(dataJson, "message");
+                    String id = com.spz.octomobile.runtime.Json.str(dataJson, "id");
+                    String sid = com.spz.octomobile.runtime.Json.str(dataJson, "sessionID");
+                    String action = com.spz.octomobile.runtime.Json.str(dataJson, "action");
+                    String msg = com.spz.octomobile.runtime.Json.str(dataJson, "message");
                     Notify.permission(RuntimeService.this, id, sid, action, msg);
                 } else if ("permission.replied".equals(type)) {
                     // сервер отдаёт requestID (у некоторых версий — id); снимаем по любому из них
-                    String rid = com.ocmobile.runtime.Json.str(dataJson, "requestID");
+                    String rid = com.spz.octomobile.runtime.Json.str(dataJson, "requestID");
                     if (rid == null || rid.isEmpty()) {
-                        rid = com.ocmobile.runtime.Json.str(dataJson, "id");
+                        rid = com.spz.octomobile.runtime.Json.str(dataJson, "id");
                     }
                     Notify.cancelPermission(RuntimeService.this, rid);
                 } else {
@@ -416,7 +416,7 @@ public class RuntimeService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        return b.setContentTitle("OCmobile")
+        return b.setContentTitle("OC to mobile")
                 .setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_oc)
                 .setOngoing(true)

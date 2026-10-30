@@ -1,4 +1,4 @@
-package com.ocmobile;
+package com.spz.octomobile;
 
 import android.Manifest;
 import android.app.Activity;
@@ -20,7 +20,7 @@ import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import com.ocmobile.runtime.HttpProbe;
+import com.spz.octomobile.runtime.HttpProbe;
 
 /** WebView-хост: грузит Bootstrap-страницу, ждёт готовности сервера и открывает UI. */
 public class MainActivity extends Activity implements RuntimeBus.Listener {
@@ -167,9 +167,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     private void openFolderPicker(String title) {
-        Intent intent = new Intent(this, com.ocmobile.ui.FolderPickerActivity.class);
+        Intent intent = new Intent(this, com.spz.octomobile.ui.FolderPickerActivity.class);
         if (title != null && !title.isEmpty()) {
-            intent.putExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_TITLE, title);
+            intent.putExtra(com.spz.octomobile.ui.FolderPickerActivity.EXTRA_TITLE, title);
         }
         try {
             startActivityForResult(intent, REQ_PICK_FOLDER);
@@ -208,8 +208,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         String path = null;
         boolean canWrite = false;
         if (resultCode == RESULT_OK && data != null) {
-            path = data.getStringExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_PICKED_PATH);
-            canWrite = data.getBooleanExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_CAN_WRITE, false);
+            path = data.getStringExtra(com.spz.octomobile.ui.FolderPickerActivity.EXTRA_PICKED_PATH);
+            canWrite = data.getBooleanExtra(com.spz.octomobile.ui.FolderPickerActivity.EXTRA_CAN_WRITE, false);
         }
         deliverPickedFolder(path, canWrite);
     }
@@ -391,7 +391,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         s.setTextZoom(100);
         s.setBuiltInZoomControls(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " OCMobile/" + AppConfig.VERSION);
+        s.setUserAgentString(s.getUserAgentString() + " OCtoMobile/" + AppConfig.versionName(this));
 
         web.setBackgroundColor(0xFF0D1117);
         web.addJavascriptInterface(new WebBridge(this), "OCMobile");
@@ -445,7 +445,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 } else {
                     handler.cancel();
                     showStatus("Сервер требует пароль (host=" + host + "). Задайте: adb shell am start "
-                            + "-n com.ocmobile/.MainActivity -e pass <пароль>");
+                            + "-n com.spz.octomobile/.MainActivity -e pass <пароль>");
                 }
             }
 

@@ -1,4 +1,4 @@
-package com.ocmobile;
+package com.spz.octomobile;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -23,8 +23,8 @@ public final class Notify {
     public static final String CHANNEL_PERMISSIONS = "permissions";
     public static final String CHANNEL_MESSAGES = "messages";
 
-    public static final String ACTION_DECISION = "com.ocmobile.DECISION";
-    public static final String ACTION_CLOSED = "com.ocmobile.NOTIFY_CLOSED";
+    public static final String ACTION_DECISION = "com.spz.octomobile.DECISION";
+    public static final String ACTION_CLOSED = "com.spz.octomobile.NOTIFY_CLOSED";
     public static final String EXTRA_DECISION = "decision";   // once|always|reject
     public static final String EXTRA_SESSION = "sessionID";
     public static final String EXTRA_REQUEST = "requestID";
@@ -93,7 +93,7 @@ public final class Notify {
                 ? new Notification.Builder(c, CHANNEL_MESSAGES)
                 : new Notification.Builder(c);
 
-        String t = title == null || title.isEmpty() ? "OCmobile" : title;
+        String t = title == null || title.isEmpty() ? "OC to mobile" : title;
         b.setContentTitle(t)
                 .setContentText(text("", body))
                 .setStyle(new Notification.BigTextStyle().bigText(text("", body)))

@@ -1,4 +1,4 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import java.io.IOException;
 import java.net.InetAddress;

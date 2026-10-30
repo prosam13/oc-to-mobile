@@ -1,4 +1,4 @@
-package com.ocmobile;
+package com.spz.octomobile;
 
 import android.app.Activity;
 import android.content.Context;
@@ -20,14 +20,14 @@ public class WebBridge {
 
     @JavascriptInterface
     public String getVersion() {
-        return AppConfig.VERSION;
+        return AppConfig.versionName(activity);
     }
 
     @JavascriptInterface
     public String getInfo() {
         RuntimeBus bus = RuntimeBus.get();
         StringBuilder sb = new StringBuilder("{");
-        sb.append("\"appVersion\":\"").append(AppConfig.VERSION).append("\",");
+        sb.append("\"appVersion\":\"").append(AppConfig.versionName(activity)).append("\",");
         sb.append("\"packageName\":\"").append(activity.getPackageName()).append("\",");
         sb.append("\"abi\":\"").append(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?").append("\",");
         sb.append("\"abiList\":\"").append(String.join(",", Build.SUPPORTED_ABIS)).append("\",");
@@ -44,8 +44,8 @@ public class WebBridge {
     /** Хвост server.log — то, что попадает в «Скопировать лог» на экране ошибки. */
     private String logTail() {
         try {
-            com.ocmobile.runtime.Paths paths = new com.ocmobile.runtime.Paths(activity.getFilesDir());
-            String log = com.ocmobile.runtime.ProcessUtil.tail(paths.logFile("server.log"), 60, 6000);
+            com.spz.octomobile.runtime.Paths paths = new com.spz.octomobile.runtime.Paths(activity.getFilesDir());
+            String log = com.spz.octomobile.runtime.ProcessUtil.tail(paths.logFile("server.log"), 60, 6000);
             return log == null ? "" : log;
         } catch (Throwable t) {
             Log.w(TAG, "logTail: " + t);

@@ -1,4 +1,4 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import android.util.Base64;
 import android.util.Log;

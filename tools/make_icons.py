@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Генерация launcher-иконок OCmobile (заглушка до брендинга на Этапе 7)."""
+"""Генерация launcher-иконок OC to mobile (заглушка до брендинга на Этапе 7)."""
 
 import os
 from PIL import Image, ImageDraw, ImageFont

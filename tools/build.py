@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OCmobile - сборка APK без Gradle.
+"""OC to mobile - сборка APK без Gradle.
 
 Цепочка: aapt2 compile -> aapt2 link -> javac -> d8 -> zip -> zipalign -> apksigner.
 
@@ -43,7 +43,7 @@ KEYSTORE = os.path.join(SIGN_DIR, "ocmobile.jks")
 KS_ALIAS = "ocmobile"
 KS_PASS = "ocmobile"          # dev-ключ; для релизов заменить и хранить вне репозитория
 
-APP_ID = "com.ocmobile"
+APP_ID = "com.spz.octomobile"
 DEFAULT_VERSION_CODE = 2
 DEFAULT_VERSION_NAME = "0.1.1"
 
@@ -342,7 +342,7 @@ def verify(apksigner: str, apk: str) -> None:
 # ---------------------------------------------------------------- main
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="Сборка OCmobile без Gradle")
+    ap = argparse.ArgumentParser(description="Сборка OC to mobile без Gradle")
     ap.add_argument("--install", action="store_true", help="поставить на устройство через adb")
     ap.add_argument("--release", action="store_true", help="release-имя артефакта")
     ap.add_argument("--version-code", type=int, default=DEFAULT_VERSION_CODE)

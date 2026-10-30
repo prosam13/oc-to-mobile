@@ -1,4 +1,4 @@
-package com.ocmobile.ui;
+package com.spz.octomobile.ui;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -12,7 +12,7 @@ import android.widget.ImageButton;
 import android.widget.ListView;
 import android.widget.TextView;
 
-import com.ocmobile.R;
+import com.spz.octomobile.R;
 
 import java.io.File;
 import java.util.ArrayList;

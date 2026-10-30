@@ -1,8 +1,8 @@
 /*
- * OCmobile: встроенный выбор папки проекта для веб-UI opencode.
+ * OC to mobile: встроенный выбор папки проекта для веб-UI opencode.
  *
  * Родной диалог «Открыть проект» листает файловую систему от HOME сервера
- * (/data/user/0/com.ocmobile/files/home) и не показывает /storage/emulated/0.
+ * (/data/user/0/com.spz.octomobile/files/home) и не показывает /storage/emulated/0.
  * Скрипт даёт два механизма:
  *   1) перехват тапа по пункту меню «Добавить проект» — вместо родного диалога
  *      открывается наш FolderPickerActivity (виден и /storage/emulated/0);

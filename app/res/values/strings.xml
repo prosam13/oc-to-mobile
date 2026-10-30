@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OCmobile</string>
+    <string name="app_name">OC to mobile</string>
     <string name="status_preparing">Подготовка рантайма…</string>
     <string name="runtime_unavailable">Рантайм не установлен</string>
     <string name="notif_ready">Работает в фоне</string>

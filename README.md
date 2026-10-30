@@ -1,4 +1,4 @@
-# OCmobile
+# OC to mobile
 
 opencode, работающий на телефоне. Не клиент к чужому серверу: и сервер, и агент,
 и вся файловая система проекта живут внутри приложения на устройстве.
@@ -32,7 +32,7 @@ MainActivity (WebView)  ──HTTP──▶  127.0.0.1:<port>  ──▶  openco
 ```
 
 Ключевое решение: **сервер запускается напрямую, в host namespace**, а не внутри
-proot. Приложение передаёт агенту абсолютные пути (`/data/user/0/com.ocmobile/...`,
+proot. Приложение передаёт агенту абсолютные пути (`/data/user/0/com.spz.octomobile/...`,
 `/storage/emulated/0/...`), и proot их бы скрыл — сломались бы листинг файлов,
 сессии и терминал. proot используется только для шелла агента, чтобы дать ему
 привычный Termux-префикс.
@@ -77,7 +77,7 @@ python tools\fetch_runtime.py          # ~344 МБ, кэш в _work/downloads
 
 ```powershell
 powershell -NoProfile -File tools\devserver.ps1 start   # изолированный сервер на 4199
-adb shell am start -n com.ocmobile/.MainActivity -e server http://10.0.2.2:4199 -e pass devpass123
+adb shell am start -n com.spz.octomobile/.MainActivity -e server http://10.0.2.2:4199 -e pass devpass123
 ```
 
 В этом режиме приложение не трогает рантайм, а просто открывает указанный сервер
@@ -87,7 +87,7 @@ adb shell am start -n com.ocmobile/.MainActivity -e server http://10.0.2.2:4199 
 иначе запросы прав не покажутся:
 
 ```powershell
-adb shell pm grant com.ocmobile android.permission.POST_NOTIFICATIONS
+adb shell pm grant com.spz.octomobile android.permission.POST_NOTIFICATIONS
 ```
 
 ### Инструменты
@@ -142,6 +142,6 @@ adb shell pm grant com.ocmobile android.permission.POST_NOTIFICATIONS
 
 ## Лицензии
 
-Код OCmobile — MIT (см. [LICENSE](LICENSE)). Состав сторонних компонентов и их
+Код OC to mobile — MIT (см. [LICENSE](LICENSE)). Состав сторонних компонентов и их
 лицензии — в [NOTICES.md](NOTICES.md): opencode MIT, proot GPL-2.0, talloc
 LGPL-3.0, libandroid-shmem BSD-3-Clause, Termux userland — набор лицензий.

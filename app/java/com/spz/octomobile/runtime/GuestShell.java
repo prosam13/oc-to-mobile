@@ -1,4 +1,4 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import android.util.Log;
 
@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * Почему так, а не напрямую (проверено по ELF из bootstrap):
  *  - бинарники Termux имеют жёстко прописанный RUNPATH /data/data/com.termux/files/usr/lib,
  *    поэтому префикс обязан быть виден гостю ровно по этому пути;
- *  - наш реальный префикс лежит в /data/data/com.ocmobile/files/usr, значит нужен
+ *  - наш реальный префикс лежит в /data/data/com.spz.octomobile/files/usr, значит нужен
  *    proot с привязкой к termux-пути;
  *  - корнем гостя служит свой rootfs-скелет (files/rootfs), где заранее созданы
  *    точки монтирования — иначе proot некуда привязывать /dev, /proc, /storage;
@@ -40,7 +40,7 @@ public final class GuestShell {
     public static File write(Paths paths) throws IOException {
         StringBuilder s = new StringBuilder();
         s.append("#!/system/bin/sh\n");
-        s.append("# Сгенерировано OCmobile. Не редактировать: файл создаётся заново при старте приложения.\n");
+        s.append("# Сгенерировано OC to mobile. Не редактировать: файл создаётся заново при старте приложения.\n");
         s.append("# Рецепт сверен с рабочим tixyq/opencode-android (writeOcShell).\n");
         s.append("B=$(dirname \"$0\")\n");
         s.append("F='").append(paths.files.getAbsolutePath()).append("'\n");

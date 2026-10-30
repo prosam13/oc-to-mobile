@@ -1,4 +1,4 @@
-package com.ocmobile;
+package com.spz.octomobile;
 
 import android.content.Context;
 import android.util.Log;

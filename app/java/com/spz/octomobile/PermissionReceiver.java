@@ -1,4 +1,4 @@
-package com.ocmobile;
+package com.spz.octomobile;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -6,9 +6,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import com.ocmobile.runtime.HttpProbe;
-import com.ocmobile.runtime.Paths;
-import com.ocmobile.runtime.SessionStore;
+import com.spz.octomobile.runtime.HttpProbe;
+import com.spz.octomobile.runtime.Paths;
+import com.spz.octomobile.runtime.SessionStore;
 
 /**
  * Принимает решение по запросу разрешения (кнопки в уведомлении) и отвечает серверу

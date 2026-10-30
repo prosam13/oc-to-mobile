@@ -1,8 +1,8 @@
-package com.ocmobile.runtime;
+package com.spz.octomobile.runtime;
 
 import android.util.Log;
 
-import com.ocmobile.AppConfig;
+import com.spz.octomobile.AppConfig;
 
 import java.io.BufferedReader;
 import java.io.File;
