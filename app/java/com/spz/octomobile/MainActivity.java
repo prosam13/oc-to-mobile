@@ -501,6 +501,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 if (local != null) {
                     return local;
                 }
+                // Строгая перегрузка вызывается и для навигации: путь "/" у главного
+                // документа — единственный такой запрос, поэтому mainFrame считаем true.
+                android.webkit.WebResourceResponse doc = interceptMainDocument(uri, true);
+                if (doc != null) {
+                    return doc;
+                }
                 android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
                 return seed != null ? seed : interceptRussianChunk(uri);
             }
@@ -580,7 +586,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
         });
 
-        // Стартовый экран — выбор сервера: локальный рантайм или компьютер в сети.
+        // При запуске пользователь сам решает, с чем работать: этот телефон
+        // или компьютер в сети. Автовыбор последнего профиля был лишним.
         serversScreen = true;
         web.loadUrl(SERVERS_URL);
     }
@@ -811,12 +818,15 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     /** Возвращает true, если ссылку надо открыть вне приложения. */
     private boolean openExternally(Uri uri) {
         String scheme = uri.getScheme();
-        if ("file".equals(scheme) || "about".equals(scheme)) {
+        if (scheme == null) {
             return false;
         }
-        String host = uri.getHost();
-        boolean local = "127.0.0.1".equals(host) || "localhost".equals(host) || "10.0.2.2".equals(host);
-        if (local) {
+        if ("file".equals(scheme) || "about".equals(scheme)
+                || "data".equals(scheme) || "blob".equals(scheme)
+                || "javascript".equals(scheme)) {
+            return false;
+        }
+        if (("http".equals(scheme) || "https".equals(scheme)) && isOurHost(uri)) {
             return false;
         }
         try {
@@ -825,6 +835,35 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             Log.w(TAG, "no activity for " + uri);
         }
         return true;
+    }
+
+    /**
+     * Наш ли это хост: локальный рантайм, экран серверов или активный профиль.
+     * Раньше «своими» считались только 127.0.0.1/localhost/10.0.2.2, поэтому
+     * при работе с сервером на компьютере любой переход внутри интерфейса
+     * уводил во внешний браузер.
+     */
+    private boolean isOurHost(Uri uri) {
+        String host = uri.getHost();
+        if (host == null) {
+            return false;
+        }
+        if ("127.0.0.1".equals(host) || "localhost".equals(host) || "10.0.2.2".equals(host)) {
+            return true;
+        }
+        if (SERVERS_HOST.equals(host)) {
+            return true;
+        }
+        String active = ServerStore.activeUrl(this);
+        if (active == null || active.isEmpty()) {
+            active = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                    .getString(AppConfig.PREF_SERVER_BASE, "");
+        }
+        if (active == null || active.isEmpty()) {
+            return false;
+        }
+        String activeHost = Uri.parse(active).getHost();
+        return activeHost != null && activeHost.equalsIgnoreCase(host);
     }
 
     private void loadServer(String url) {
@@ -885,11 +924,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         serverPageLoaded = false;
         pendingUrl = null;
         RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Переключение сервера…", null);
-        if (local || url.isEmpty()) {
-            web.loadUrl(BOOTSTRAP_URL);
-        } else {
-            web.loadUrl(url);
-        }
+        // Всегда через bootstrap: сначала сервис подключается к серверу и забирает
+        // список проектов, затем onRuntimeState(READY) грузит UI. Если грузить адрес
+        // сразу, документ успевает загрузиться раньше списка и меню проектов пустое.
+        web.loadUrl(BOOTSTRAP_URL);
         RuntimeService.restart(this);
     }
 
