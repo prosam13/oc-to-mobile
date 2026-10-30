@@ -38,6 +38,9 @@
         var KEY = 'opencode.global.dat:server';
         var ADDED_KEY = 'ocm.seed.added';
         var TOMB_KEY = 'ocm.seed.removed';
+        var KNOWN_KEY = 'ocm.seed.known';
+        var PATH_TOMB_KEY = 'ocm.seed.removed.paths';
+        var PATH_KNOWN_KEY = 'ocm.seed.known.paths';
         var LEGACY_SEEN_KEY = 'ocm.seed.seen';
         if (!SEED || !SEED.length) return;
 
@@ -70,6 +73,9 @@
 
         var addedIds = readList(ADDED_KEY);
         var tombs = readList(TOMB_KEY);
+        var known = readList(KNOWN_KEY);
+        var tombPaths = readList(PATH_TOMB_KEY);
+        var knownPaths = readList(PATH_KNOWN_KEY);
 
         // Одноразовая миграция с первой версии seed: там «виденными» считались
         // все проекты, из-за чего исчезновение id (миграция схемы, обрезка списка)
@@ -80,13 +86,61 @@
             try { localStorage.removeItem(LEGACY_SEEN_KEY); } catch (e) { }
         }
 
-        // id, который добавили мы, пропал из usedProjectIDs — проект удалили в UI.
-        for (var a = 0; a < addedIds.length; a++) {
-            var addedId = addedIds[a];
-            if (used.indexOf(addedId) < 0 && tombs.indexOf(addedId) < 0) {
-                tombs.push(addedId);
+        // Снимок «что было в usedProjectIDs в прошлый раз». Первый запуск новой
+        // версии: known ещё нет — берём used и добавленные нами ранее.
+        if (!known.length && addedIds.length) {
+            known = used.concat(addedIds);
+        }
+
+        // Проект был в списке и пропал — пользователь удалил его в интерфейсе.
+        // Раньше надгробия ставились только для добавленных нами id, поэтому
+        // проекты, пришедшие из самого интерфейса, после удаления возвращались.
+        if (used.length === 0 && known.length > 0) {
+            // Пустой usedProjectIDs — это не «удалили всё», а сброс/миграция
+            // состояния: иначе весь список разом стал бы надгробиями.
+            known = [];
+        } else {
+            for (var k = 0; k < known.length; k++) {
+                var knownId = known[k];
+                if (used.indexOf(knownId) < 0 && tombs.indexOf(knownId) < 0) {
+                    tombs.push(knownId);
+                }
             }
         }
+
+        // Вернули вручную (добавили через «Добавить проект») — снимаем надгробие.
+        var kept = [];
+        for (var t = 0; t < tombs.length; t++) {
+            if (used.indexOf(tombs[t]) < 0) kept.push(tombs[t]);
+        }
+        tombs = kept;
+        // Старые сборки opencode вообще не ведут usedProjectIDs (список живёт
+        // только в projects как массив путей). Если поле пустое, а надгробий
+        // накопилось много — это тот самый случай, id-надгробия там бесполезны.
+        if (used.length === 0 && tombs.length) tombs = [];
+
+        // Вторая ось учёта — пути. Нужна для бандлов до 2.2.x: там удаление
+        // проекта убирает его из projects[scope], а usedProjectIDs не меняется.
+        var currentPaths = [];
+        for (var cp = 0; cp < current.length; cp++) {
+            if (current[cp] && current[cp].worktree) currentPaths.push(current[cp].worktree);
+        }
+        if (knownPaths.length && currentPaths.length === 0) {
+            // Пустой список путей — сброс состояния, а не «удалили все проекты».
+            knownPaths = [];
+        } else {
+            for (var kp = 0; kp < knownPaths.length; kp++) {
+                var knownPath = knownPaths[kp];
+                if (currentPaths.indexOf(knownPath) < 0 && tombPaths.indexOf(knownPath) < 0) {
+                    tombPaths.push(knownPath);
+                }
+            }
+        }
+        var keptPaths = [];
+        for (var tp = 0; tp < tombPaths.length; tp++) {
+            if (currentPaths.indexOf(tombPaths[tp]) < 0) keptPaths.push(tombPaths[tp]);
+        }
+        tombPaths = keptPaths;
 
         var added = 0;
         var skipped = 0;
@@ -94,6 +148,7 @@
             var item = SEED[i];
             if (!item || !item.worktree) continue;
             if (item.id && tombs.indexOf(item.id) >= 0) { skipped++; continue; }
+            if (tombPaths.indexOf(item.worktree) >= 0) { skipped++; continue; }
             var exists = false;
             for (var j = 0; j < current.length; j++) {
                 if (current[j] && current[j].worktree === item.worktree) { exists = true; break; }
@@ -122,6 +177,13 @@
         localStorage.setItem(KEY, JSON.stringify(state));
         localStorage.setItem(ADDED_KEY, JSON.stringify(addedIds));
         localStorage.setItem(TOMB_KEY, JSON.stringify(tombs));
+        localStorage.setItem(KNOWN_KEY, JSON.stringify(used));
+        var finalPaths = [];
+        for (var fp = 0; fp < current.length; fp++) {
+            if (current[fp] && current[fp].worktree) finalPaths.push(current[fp].worktree);
+        }
+        localStorage.setItem(PATH_TOMB_KEY, JSON.stringify(tombPaths));
+        localStorage.setItem(PATH_KNOWN_KEY, JSON.stringify(finalPaths));
 
         if (window.OCMobile && window.OCMobile.log) {
             window.OCMobile.log('projects seed: +' + added + ', удалённых пропущено ' + skipped
