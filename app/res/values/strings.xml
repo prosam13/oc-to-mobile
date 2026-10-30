@@ -4,6 +4,7 @@
     <string name="status_preparing">Подготовка рантайма…</string>
     <string name="runtime_unavailable">Рантайм не установлен</string>
     <string name="notif_ready">Работает в фоне</string>
+    <string name="server_local_name">Этот телефон</string>
 
     <!-- Выбор папки -->
     <string name="folder_picker_pick">Выбрать</string>

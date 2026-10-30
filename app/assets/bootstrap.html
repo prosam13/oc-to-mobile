@@ -380,6 +380,13 @@
     <div class="path empty" id="picked">Папка не выбрана</div>
   </section>
 
+  <!-- Сервер: локальный или компьютер в сети -->
+  <section class="card" id="serverCard">
+    <p class="sec-title">Сервер</p>
+    <div class="path" id="serverNow">Этот телефон</div>
+    <button id="servers" class="btn btn-secondary" type="button">Выбрать сервер</button>
+  </section>
+
   <div class="notif" id="notifHint" hidden>
     <b>Уведомления выключены</b>
     Запросы разрешения от агента не попадут в шторку.
@@ -607,6 +614,32 @@
   }
   $('pick').addEventListener('click', pickFolder);
   $('obPick').addEventListener('click', pickFolder);
+
+  /* ── сервер: локальный или компьютер в сети ───────────────────────────── */
+  function renderServer() {
+    var b = bridge();
+    var el = $('serverNow');
+    if (!b || typeof b.servers !== 'function') return;
+    var data = null;
+    try { data = JSON.parse(b.servers()); } catch (e) { return; }
+    if (!data || !data.items) return;
+    var active = null;
+    for (var i = 0; i < data.items.length; i++) {
+      if (data.items[i].id === data.active) { active = data.items[i]; break; }
+    }
+    if (!active) return;
+    if (active.local) {
+      setPathEl(el, 'На этом телефоне', false);
+    } else {
+      setPathEl(el, (active.name || '') + ' · ' + active.url, false);
+    }
+  }
+
+  $('servers').addEventListener('click', function () {
+    var b = bridge();
+    if (!b) { toast('Выбор сервера доступен только в приложении', true); return; }
+    try { b.showServers(); } catch (e) { toast('Не удалось открыть экран серверов', true); }
+  });
 
   /* Точка входа из MainActivity: window.ocmOnFolderPicked(path, canWrite) */
   window.ocmOnFolderPicked = function (path, canWrite) {
@@ -836,6 +869,7 @@
   }
 
   try { if (b) b.log('bootstrap: загружен, onboarded=' + isOnboarded() + ', state=' + lastState); } catch (e) {}
+  try { renderServer(); } catch (e) {}
 
   // Возврат из системных настроек — обновляем подсказку про уведомления.
   document.addEventListener('visibilitychange', function () {

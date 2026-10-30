@@ -61,5 +61,13 @@ public final class AppConfig {
     /** Флаг prefs: онбординг первого запуска пройден. */
     public static final String PREF_ONBOARDED = "onboarded";
 
+    /**
+     * Ключ prefs: список профилей серверов (JSON) и активный профиль.
+     * Профиль — это либо сервер на этом телефоне ({@code local}), либо внешний сервер opencode
+     * на компьютере ({@code url} + {@code password}).
+     */
+    public static final String PREF_SERVERS = "servers";
+    public static final String PREF_ACTIVE_SERVER = "active_server";
+
     private AppConfig() {}
 }

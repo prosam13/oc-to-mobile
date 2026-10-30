@@ -155,6 +155,73 @@ public final class HttpProbe {
     }
 
     /**
+     * GET с произвольным паролем и возвратом HTTP-кода вместе с телом.
+     * Нужен экрану серверов: проверка /api/info, обмен кода pairing на пароль
+     * ({@code GET /auth/connect/<code>} → {@code {"token":"…"}}).
+     *
+     * @return JSON-строка {@code {"status":200,"body":"…"}} либо {@code {"status":-1,"error":"…"}}
+     */
+    public static String probeJson(String url, String password) {
+        HttpURLConnection c = null;
+        String body = "";
+        int code = -1;
+        String error = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setUseCaches(false);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("Accept", "application/json");
+            if (password != null && !password.isEmpty()) {
+                c.setRequestProperty("Authorization", "Basic " + basic(user(), password));
+            }
+            code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String raw = in == null ? "" : read(in);
+            body = raw == null ? "" : raw;
+            if (body.length() > 65536) {
+                body = body.substring(0, 65536);
+            }
+        } catch (Exception e) {
+            error = e.getClass().getSimpleName() + ": " + e.getMessage();
+            Log.w(TAG, "probe " + url + ": " + error);
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+        StringBuilder sb = new StringBuilder("{\"status\":").append(code);
+        if (error != null) {
+            sb.append(",\"error\":\"").append(escape(error)).append('"');
+        }
+        sb.append(",\"body\":\"").append(escape(body)).append("\"}");
+        return sb.toString();
+    }
+
+    private static String escape(String s) {
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (ch < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        sb.append(ch);
+                    }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
      * Ждёт готовности сервера. Возвращает тело /api/info или null по таймауту.
      * Прерывается, если снаружи isCancelled() == true (процесс уже умер).
      */

@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Серверы — OC to mobile</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1b222c;
+    --line: #21262d;
+    --line-2: #30363d;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --dim: #6e7681;
+    --accent: #58a6ff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --err: #f85149;
+    --mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--fg);
+    font: 15px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+  }
+  body.lock { overflow: hidden; }
+
+  .backdrop {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 58% at 50% -12%, rgba(88, 166, 255, .15), transparent 62%),
+      radial-gradient(90% 50% at 105% 6%, rgba(63, 185, 80, .06), transparent 60%);
+  }
+  .backdrop::after {
+    content: ""; position: absolute; inset: 0; opacity: .55;
+    background-image:
+      linear-gradient(to right, rgba(230, 237, 243, .045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(230, 237, 243, .045) 1px, transparent 1px);
+    background-size: 26px 26px;
+    -webkit-mask-image: radial-gradient(78% 52% at 50% 0%, #000 0%, transparent 78%);
+    mask-image: radial-gradient(78% 52% at 50% 0%, #000 0%, transparent 78%);
+  }
+
+  .shell {
+    position: relative; z-index: 1;
+    width: 100%; max-width: 430px; margin: 0 auto;
+    min-height: 100vh; min-height: 100dvh;
+    padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    display: grid; align-content: start; gap: 14px;
+  }
+
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 46px; height: 46px; flex: 0 0 auto;
+    border-radius: 14px;
+    display: grid; place-items: center;
+    background: linear-gradient(160deg, #1d2634, #12171f);
+    border: 1px solid #2b333d;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 12px 28px -18px rgba(88, 166, 255, .9);
+    color: var(--accent);
+    font-size: 15px; font-weight: 700; letter-spacing: .6px;
+  }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: .2px; line-height: 1.2; }
+  .brand p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+
+  .runtime {
+    margin: 0 0 12px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: rgba(88, 166, 255, .07);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .runtime.ok { background: rgba(63, 185, 80, .1); color: #3fb950; border-color: rgba(63, 185, 80, .35); }
+  .runtime.err { background: rgba(248, 81, 73, .1); color: #f85149; border-color: rgba(248, 81, 73, .35); }
+
+  .card {
+    background: linear-gradient(180deg, var(--surface), #141a21);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 15px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 20px 34px -28px #000;
+    display: grid; gap: 10px;
+  }
+
+  .card h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row .grow { flex: 1 1 auto; min-width: 0; }
+
+  .item {
+    display: grid; gap: 8px;
+    padding: 12px 13px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface-2);
+  }
+  .item.on { border-color: rgba(63, 185, 80, .45); box-shadow: inset 0 0 0 1px rgba(63, 185, 80, .12); }
+  .item .top { display: flex; align-items: baseline; gap: 8px; }
+  .item .name { font-weight: 600; font-size: 14.5px; }
+  .item .url { color: var(--dim); font: 12px/1.4 var(--mono); word-break: break-all; }
+  .item .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .badge {
+    font-size: 10.5px; letter-spacing: .3px; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 999px;
+    border: 1px solid rgba(63, 185, 80, .5); color: var(--ok);
+    background: rgba(63, 185, 80, .1);
+  }
+  .badge.local { border-color: rgba(88, 166, 255, .5); color: var(--accent); background: rgba(88, 166, 255, .1); }
+
+  button {
+    font: inherit; color: var(--fg);
+    background: #232b36; border: 1px solid var(--line-2);
+    border-radius: 10px; padding: 9px 13px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, transform .06s ease;
+  }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: #1f6feb; border-color: #2f81f7; font-weight: 600; }
+  button.ghost { background: transparent; }
+  button.danger { color: var(--err); border-color: #4a2027; background: rgba(248, 81, 73, .08); }
+
+  input[type=text], input[type=password] {
+    font: inherit; color: var(--fg);
+    background: #0f141a; border: 1px solid var(--line-2);
+    border-radius: 10px; padding: 10px 12px; width: 100%;
+  }
+  input::placeholder { color: var(--dim); }
+  input:focus { outline: none; border-color: var(--accent); }
+
+  .label { font-size: 12px; color: var(--muted); margin-bottom: -4px; }
+
+  .hint { color: var(--dim); font-size: 12px; }
+  .hint code { font: 11.5px var(--mono); color: var(--muted); }
+
+  .msg { font-size: 13px; padding: 9px 11px; border-radius: 10px; border: 1px solid; display: none; }
+  .msg.show { display: block; }
+  .msg.err { color: var(--err); border-color: #4a2027; background: rgba(248, 81, 73, .08); }
+  .msg.ok { color: var(--ok); border-color: rgba(63, 185, 80, .35); background: rgba(63, 185, 80, .08); }
+  .msg.wait { color: var(--muted); border-color: var(--line-2); background: rgba(139, 148, 158, .08); }
+
+  .divider { height: 1px; background: var(--line); margin: 2px 0; }
+
+  /* ── сканер ────────────────────────────────────────────────────────────── */
+  .scan {
+    position: fixed; inset: 0; z-index: 20;
+    background: #000;
+    display: grid; grid-template-rows: 1fr auto;
+  }
+  .scan video { width: 100%; height: 100%; object-fit: cover; }
+  .scan .frame {
+    position: absolute; inset: 0; margin: auto;
+    width: min(68vw, 280px); height: min(68vw, 280px);
+    border: 2px solid rgba(88, 166, 255, .8); border-radius: 18px;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45);
+    pointer-events: none;
+  }
+  .scan .bar {
+    position: relative; display: flex; gap: 10px; align-items: center; justify-content: space-between;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+    background: rgba(13, 17, 23, .92); border-top: 1px solid var(--line);
+  }
+  .scan .bar span { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+
+<div class="shell">
+  <div class="brand">
+    <div class="logo">&gt;_</div>
+    <div>
+      <h1>Серверы</h1>
+      <p>На этом телефоне или на компьютере в сети</p>
+    </div>
+  </div>
+
+  <div class="runtime" id="runtime">Проверяю локальный сервер…</div>
+
+  <div class="card">
+    <h2>Выбрать сервер</h2>
+    <div id="list" style="display:grid;gap:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Подключить компьютер</h2>
+
+    <div class="row">
+      <div class="grow">
+        <div class="label">Ссылка подключения</div>
+        <input id="link" type="text" autocomplete="off" placeholder="http://192.168.1.2:4096/auth/connect/…">
+      </div>
+    </div>
+    <div class="row">
+      <button id="scan" class="primary">Сканировать QR</button>
+      <button id="linkGo">Подключить по ссылке</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="label">Нет ссылки? Адрес и пароль</div>
+    <input id="url" type="text" autocomplete="off" placeholder="http://192.168.1.2:4096">
+    <input id="pass" type="password" autocomplete="off" placeholder="пароль сервера">
+    <div class="row">
+      <button id="passGo">Подключить по паролю</button>
+    </div>
+    <div class="hint">
+      Ссылку и QR показывает команда <code>opencode pair</code> на компьютере,
+      пароль — <code>opencode service get password</code>.
+    </div>
+
+    <div id="msg" class="msg"></div>
+  </div>
+</div>
+
+<div id="scanWrap" class="scan" hidden>
+  <video id="cam" playsinline muted></video>
+  <div class="frame"></div>
+  <div class="bar">
+    <span id="scanHint">Наведите камеру на QR-код</span>
+    <button id="scanClose">Закрыть</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var bridge = window.OCMobile || null;
+  var listEl = document.getElementById('list');
+  var msgEl = document.getElementById('msg');
+  var scanWrap = document.getElementById('scanWrap');
+  var video = document.getElementById('cam');
+  var scanHint = document.getElementById('scanHint');
+  var stream = null;
+  var detector = null;
+  var scanning = false;
+
+  function log(s) {
+    try { if (bridge && bridge.log) bridge.log('servers: ' + s); } catch (e) {}
+  }
+
+  function call(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (!bridge || typeof bridge[name] !== 'function') {
+      log('мост недоступен: ' + name);
+      return null;
+    }
+    try { return bridge[name].apply(bridge, args); }
+    catch (e) { log('ошибка моста ' + name + ': ' + e.message); return null; }
+  }
+
+  function json(v, fallback) {
+    if (v == null || v === '') return fallback;
+    try { return JSON.parse(v); } catch (e) { return fallback; }
+  }
+
+  function show(kind, text) {
+    msgEl.className = 'msg show ' + kind;
+    msgEl.textContent = text;
+  }
+
+  function hideMsg() {
+    msgEl.className = 'msg';
+    msgEl.textContent = '';
+  }
+
+  /* ── список профилей ──────────────────────────────────────────────────── */
+  function render() {
+    var data = json(call('servers'), { items: [], active: 'local' });
+    var items = data.items || [];
+    listEl.innerHTML = '';
+    items.forEach(function (p) {
+      var el = document.createElement('div');
+      el.className = 'item' + (p.id === data.active ? ' on' : '');
+
+      var top = document.createElement('div');
+      top.className = 'top';
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = p.name || p.url || p.id;
+      top.appendChild(name);
+      var badge = document.createElement('span');
+      badge.className = 'badge' + (p.local ? ' local' : '');
+      badge.textContent = p.local ? 'телефон' : (p.id === data.active ? 'активен' : 'компьютер');
+      top.appendChild(badge);
+      el.appendChild(top);
+
+      if (p.local) {
+        var sub = document.createElement('div');
+        sub.className = 'url';
+        sub.textContent = 'локальный рантайм на этом телефоне';
+        el.appendChild(sub);
+      } else if (p.url) {
+        var url = document.createElement('div');
+        url.className = 'url';
+        url.textContent = p.url;
+        el.appendChild(url);
+      }
+
+      var actions = document.createElement('div');
+      actions.className = 'actions';
+
+      var go = document.createElement('button');
+      go.textContent = p.id === data.active ? 'Подключиться' : 'Сделать активным';
+      go.className = 'primary';
+      go.onclick = function () { activate(p.id); };
+      actions.appendChild(go);
+
+      if (!p.local) {
+        var del = document.createElement('button');
+        del.textContent = 'Удалить';
+        del.className = 'danger';
+        del.onclick = function () {
+          if (!confirm('Удалить сервер «' + (p.name || p.url) + '»?')) return;
+          call('removeServer', p.id);
+          log('удалён профиль ' + p.id);
+          render();
+        };
+        actions.appendChild(del);
+      }
+
+      el.appendChild(actions);
+      listEl.appendChild(el);
+    });
+  }
+
+  function activate(id) {
+    show('wait', 'Переключаюсь…');
+    var ok = call('activateServer', id);
+    log('активирован профиль ' + id + ': ' + ok);
+    if (ok === 'true') {
+      show('ok', 'Подключаюсь…');
+      return;
+    }
+    show('err', 'Не удалось переключить сервер');
+  }
+
+  /* ── проверка и сохранение ────────────────────────────────────────────── */
+  function baseOf(origin) {
+    while (origin.length > 1 && origin.charAt(origin.length - 1) === '/') {
+      origin = origin.substring(0, origin.length - 1);
+    }
+    return origin;
+  }
+
+  // Ссылка pairing: http://host:port/auth/connect/<code>  либо JSON {code, urls[]}
+  function parseLink(text) {
+    var s = (text || '').trim();
+    if (!s) return { error: 'Пустая ссылка' };
+
+    if (s.charAt(0) === '{') {
+      var obj = json(s, null);
+      if (!obj || !obj.code) return { error: 'Это не код OC to mobile' };
+      var urls = (obj.urls || []).slice();
+      if (!urls.length && obj.url) urls.push(obj.url);
+      if (!urls.length) return { error: 'В коде нет адреса сервера' };
+      return { code: obj.code, urls: urls.map(baseOf) };
+    }
+
+    var m = /^([a-z]+:\/\/[^/]+)\/auth\/connect\/([A-Za-z0-9_-]+)\/?$/i.exec(s);
+    if (!m) {
+      if (/\/auth\/connect\//.test(s)) return { error: 'Код подключения повреждён' };
+      return { error: 'Это не ссылка подключения' };
+    }
+    return { code: m[2], urls: [baseOf(m[1])] };
+  }
+
+  function probe(url, password) {
+    var raw = call('probeServer', url, password || '');
+    var r = json(raw, null);
+    log('проверка ' + url + ': ' + (r ? r.status : 'нет ответа'));
+    return r;
+  }
+
+  function connectByCode(code, urls) {
+    // обмен кода на пароль: GET /auth/connect/<code> → { token }
+    for (var i = 0; i < urls.length; i++) {
+      var base = urls[i];
+      var r = probe(base + '/auth/connect/' + encodeURIComponent(code), '');
+      if (!r) continue;
+      if (r.status === 200) {
+        var obj = json(r.body, null);
+        var token = obj && (obj.token || obj.password);
+        if (!token) return { error: 'Сервер не выдал пароль' };
+        return { url: base, password: token };
+      }
+      if (r.status === 401 || r.status === 400) return { error: 'Ссылка устарела — получите новую в opencode pair' };
+    }
+    return { error: 'Сервер недоступен. Проверьте, что он запущен и телефон в той же сети' };
+  }
+
+  function connectByPassword(url, password) {
+    var base = baseOf((url || '').trim());
+    if (!/^https?:\/\//i.test(base)) {
+      if (/^[^\s/:]+:\d+$/.test(base)) base = 'http://' + base;
+      else return { error: 'Адрес должен начинаться с http:// или https://' };
+    }
+    var r = probe(base + '/api/info', password);
+    if (!r) return { error: 'Нет ответа от сервера' };
+    if (r.status === 200) return { url: base, password: password };
+    if (r.status === 401) return { error: 'Неверный пароль' };
+    return { error: 'Сервер ответил HTTP ' + r.status };
+  }
+
+  function save(res, name) {
+    var id = call('saveServer', res.url, res.password, name || '');
+    log('профиль сохранён: ' + res.url + ' -> ' + id);
+    if (!id) { show('err', 'Не удалось сохранить сервер'); return; }
+    activate(id);
+  }
+
+  document.getElementById('linkGo').onclick = function () {
+    hideMsg();
+    var text = document.getElementById('link').value;
+    var link = parseLink(text);
+    if (link.error) { show('err', link.error); return; }
+    show('wait', 'Проверяю сервер…');
+    setTimeout(function () {
+      var res = connectByCode(link.code, link.urls);
+      if (res.error) { show('err', res.error); return; }
+      save(res, '');
+    }, 30);
+  };
+
+  document.getElementById('passGo').onclick = function () {
+    hideMsg();
+    var url = document.getElementById('url').value;
+    var pass = document.getElementById('pass').value;
+    if (!url.trim()) { show('err', 'Введите адрес сервера'); return; }
+    show('wait', 'Проверяю сервер…');
+    setTimeout(function () {
+      var res = connectByPassword(url, pass);
+      if (res.error) { show('err', res.error); return; }
+      save(res, '');
+    }, 30);
+  };
+
+  /* ── QR ───────────────────────────────────────────────────────────────── */
+  function stopScan() {
+    scanning = false;
+    if (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null;
+    }
+    video.srcObject = null;
+    scanWrap.hidden = true;
+    document.body.classList.remove('lock');
+  }
+
+  function onScanned(text) {
+    if (!scanning) return;
+    stopScan();
+    document.getElementById('link').value = text;
+    log('QR: ' + text.slice(0, 120));
+    document.getElementById('linkGo').onclick();
+  }
+
+  function tick() {
+    if (!scanning) return;
+    if (detector && video.readyState >= 2) {
+      detector.detect(video).then(function (codes) {
+        if (!scanning) return;
+        if (codes && codes.length) onScanned(codes[0].rawValue);
+        else requestAnimationFrame(tick);
+      }).catch(function () { requestAnimationFrame(tick); });
+    } else {
+      requestAnimationFrame(tick);
+    }
+  }
+
+  function startScan() {
+    hideMsg();
+    if (typeof window.BarcodeDetector !== 'function') {
+      show('err', 'На этом устройстве сканер недоступен — вставьте ссылку вручную');
+      return;
+    }
+    scanWrap.hidden = false;
+    document.body.classList.add('lock');
+    scanHint.textContent = 'Наведите камеру на QR-код';
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then(function (s) {
+        stream = s;
+        video.srcObject = s;
+        video.play().catch(function () {});
+        detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        scanning = true;
+        requestAnimationFrame(tick);
+      })
+      .catch(function (e) {
+        scanHint.textContent = 'Камера недоступна: ' + e.message;
+        log('камера: ' + e.message);
+      });
+  }
+
+  document.getElementById('scan').onclick = startScan;
+  document.getElementById('scanClose').onclick = stopScan;
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') stopScan();
+  });
+
+  render();
+  log('экран серверов готов');
+
+  /**
+   * Состояние локального рантайма из MainActivity (то же, что у bootstrap.html).
+   * Экран не уводит в UI сам — показывает статус и даёт выбрать сервер.
+   */
+  window.ocmServersState = function (state) {
+    var el = document.getElementById('runtime');
+    if (!el) return;
+    var name = (state && state.state) || 'PREPARING';
+    var text = (state && state.message) || '';
+    if (name === 'READY') {
+      el.className = 'runtime ok';
+      el.textContent = 'Локальный сервер готов' + (text ? ' · ' + text : '');
+    } else if (name === 'FAILED') {
+      el.className = 'runtime err';
+      el.textContent = 'Локальный сервер не запустился' + (text ? ': ' + text : '');
+    } else {
+      el.className = 'runtime';
+      el.textContent = 'Готовлю локальный сервер…' + (text ? ' ' + text : '');
+    }
+  };
+
+  var initState = call('getState');
+  if (initState) window.ocmServersState({ state: String(initState), message: '' });
+})();
+</script>
+</body>
+</html>

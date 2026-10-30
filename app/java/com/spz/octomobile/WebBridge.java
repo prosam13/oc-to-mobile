@@ -147,6 +147,60 @@ public class WebBridge {
         restartRuntime();
     }
 
+    // ── профили серверов (экран assets/servers.html) ─────────────────────────
+
+    /** Список профилей: {"items":[…],"active":"id"}. */
+    @JavascriptInterface
+    public String servers() {
+        Context ctx = activity.getApplicationContext();
+        ServerStore.migrateLegacy(ctx);
+        String active = ServerStore.activeId(ctx);
+        return "{\"items\":" + ServerStore.listJson(ctx)
+                + ",\"active\":" + quote(active) + "}";
+    }
+
+    /** Сохраняет внешний сервер, возвращает id профиля (пустая строка — ошибка). */
+    @JavascriptInterface
+    public String saveServer(String url, String password, String name) {
+        return ServerStore.upsert(activity.getApplicationContext(), url, password, name);
+    }
+
+    @JavascriptInterface
+    public String removeServer(String id) {
+        return String.valueOf(ServerStore.remove(activity.getApplicationContext(), id));
+    }
+
+    /** Делает профиль активным и перезапускает подключение. */
+    @JavascriptInterface
+    public String activateServer(String id) {
+        Context ctx = activity.getApplicationContext();
+        ServerStore.setActive(ctx, id);
+        activity.runOnUiThread(() -> {
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).restartForActiveServer();
+            } else {
+                RuntimeService.restart(activity);
+            }
+        });
+        return "true";
+    }
+
+    /** GET с явным паролем: {"status":N,"body":"…"}. Для проверки сервера и обмена pairing-кода. */
+    @JavascriptInterface
+    public String probeServer(String url, String password) {
+        return com.spz.octomobile.runtime.HttpProbe.probeJson(url, password);
+    }
+
+    /** Показать экран выбора сервера (из онбординга). */
+    @JavascriptInterface
+    public void showServers() {
+        activity.runOnUiThread(() -> {
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).showServers();
+            }
+        });
+    }
+
     /**
      * На Android 13+ приложение с targetSdk 28 не получает POST_NOTIFICATIONS автоматически,
      * поэтому уведомления о запросах прав молча теряются. Проверяем и предлагаем настроить.

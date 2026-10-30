@@ -27,9 +27,18 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     private static final String TAG = "OCMobile";
     private static final String BOOTSTRAP_URL = "file:///android_asset/bootstrap.html";
+
+    /**
+     * Экран выбора сервера. Живёт по https-адресу, который перехватывается в shouldInterceptRequest
+     * и отдаётся из assets: только на secure origin работают камера и BarcodeDetector,
+     * то есть QR-сканирование ссылки pairing.
+     */
+    private static final String SERVERS_URL = "https://ocm.local/servers.html";
+    private static final String SERVERS_HOST = "ocm.local";
     private static final int REQ_PICK_FOLDER = 1001;
     private static final int REQ_STORAGE_PERMISSION = 1002;
     private static final int REQ_FILE_CHOOSER = 1003;
+    private static final int REQ_CAMERA = 1004;
 
     private WebView web;
     private ProgressBar progress;
@@ -44,11 +53,15 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private String pendingNotifyClick = null;
     /** Страница UI opencode загружена — можно отдавать ей события. */
     private boolean serverPageLoaded = false;
+    /** На экране сейчас выбор сервера: не уводим в UI, пока не выбрали. */
+    private boolean serversScreen = false;
     /** Activity видна пользователю (onResume..onPause). */
     private boolean foreground = false;
     private android.content.BroadcastReceiver closedReceiver = null;
     /** Ждёт ответа системного выбора файла для <input type="file"> в UI. */
     private android.webkit.ValueCallback<Uri[]> fileChooserCallback = null;
+    /** Запрос камеры из WebView ждёт системного разрешения CAMERA. */
+    private android.webkit.PermissionRequest pendingCameraRequest = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
     /** Готовые (дополненные) чанки русской локали: url -> js. */
     private final java.util.concurrent.ConcurrentHashMap<String, String> i18nCache =
@@ -76,6 +89,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        // WebView сам не узнаёт о возврате в приложение: без onResume() страница
+        // остаётся в document.visibilityState='hidden', SDK opencode считает поток
+        // событий закрытым и не переподключается (в логах — «event stream disconnected»).
+        if (web != null) {
+            web.onResume();
+            web.resumeTimers();
+        }
         registerClosedReceiver();
         // Пользователь вернулся в приложение: висящие в шторке «Ответ готов»
         // уже прочитаны (или будут прочитаны сейчас) — снимаем их.
@@ -89,6 +109,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     protected void onPause() {
         foreground = false;
         unregisterClosedReceiver();
+        if (web != null) {
+            web.onPause();
+            web.pauseTimers();
+        }
         super.onPause();
     }
 
@@ -182,6 +206,21 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CAMERA) {
+            boolean ok = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            android.webkit.PermissionRequest req = pendingCameraRequest;
+            pendingCameraRequest = null;
+            if (req == null) return;
+            if (ok) {
+                Log.i(TAG, "камера: системное разрешение выдано");
+                req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            } else {
+                Log.w(TAG, "камера: системное разрешение отклонено");
+                req.deny();
+            }
+            return;
+        }
         if (requestCode != REQ_STORAGE_PERMISSION) {
             return;
         }
@@ -370,6 +409,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     private String serverPassword() {
+        // Пароль активного профиля: для внешнего сервера — сохранённый в профиле,
+        // для локального — пароль рантайма. Раньше здесь всегда читался локальный,
+        // из-за чего удалённый сервер отвечал 401 и WebView зацикливал запрос авторизации.
+        String pass = ServerStore.activePassword(this);
+        if (pass != null && !pass.isEmpty()) return pass;
         return getSharedPreferences("ocm", MODE_PRIVATE).getString(AppConfig.PREF_SERVER_PASS, "");
     }
 
@@ -415,18 +459,50 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                                              FileChooserParams params) {
                 return openFileChooser(callback, params);
             }
+
+            /**
+             * Камера для QR-сканера на экране серверов. Без этого getUserMedia
+             * в WebView возвращает NotAllowedError.
+             */
+            @Override
+            public void onPermissionRequest(android.webkit.PermissionRequest request) {
+                boolean video = false;
+                for (String r : request.getResources()) {
+                    if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                        video = true;
+                    }
+                }
+                if (!video) {
+                    request.deny();
+                    return;
+                }
+                // WebView отдаёт камеру только после системного разрешения приложения:
+                // CAMERA — dangerous permission, спрашиваем его здесь же.
+                if (checkSelfPermission(android.Manifest.permission.CAMERA)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    pendingCameraRequest = request;
+                    requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
+                    return;
+                }
+                Log.i(TAG, "камера: запрос разрешён для " + request.getOrigin());
+                request.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            }
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
             @SuppressWarnings("deprecation")
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
-                return interceptRussianChunk(Uri.parse(url));
+                Uri uri = Uri.parse(url);
+                android.webkit.WebResourceResponse local = interceptLocalAsset(uri);
+                return local != null ? local : interceptRussianChunk(uri);
             }
 
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view,
                                                                              WebResourceRequest request) {
-                return interceptRussianChunk(request.getUrl());
+                Uri uri = request.getUrl();
+                android.webkit.WebResourceResponse local = interceptLocalAsset(uri);
+                return local != null ? local : interceptRussianChunk(uri);
             }
 
             @Override
@@ -457,9 +533,19 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     evaluateBootstrapState();
                     return;
                 }
+                if (url != null && url.startsWith(SERVERS_URL)) {
+                    serversScreen = true;
+                    Log.i(TAG, "экран серверов загружен");
+                    evaluateServersState();
+                    return;
+                }
                 Log.i(TAG, "page finished: " + url);
                 autoconnect(url);
-                injectProjectPick();
+                // Выбор папки — только для локального сервера: у удалённого пути чужие,
+                // наш FolderPicker показывает файлы телефона и подставил бы неверный путь.
+                if (ServerStore.isLocalActive(MainActivity.this)) {
+                    injectProjectPick();
+                }
                 injectNotifyShim();
                 serverPageLoaded = true;
                 deliverNotifyClick();
@@ -478,7 +564,38 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
         });
 
-        web.loadUrl(BOOTSTRAP_URL);
+        // Стартовый экран — выбор сервера: локальный рантайм или компьютер в сети.
+        serversScreen = true;
+        web.loadUrl(SERVERS_URL);
+    }
+
+    /**
+     * Отдаёт файлы экрана серверов из assets по адресу https://ocm.local/…
+     * Фиктивный https-origin нужен, чтобы WebView считал страницу secure-контекстом
+     * (иначе не работают камера и BarcodeDetector).
+     */
+    private android.webkit.WebResourceResponse interceptLocalAsset(Uri uri) {
+        if (uri == null || !SERVERS_HOST.equals(uri.getHost())) {
+            return null;
+        }
+        String path = uri.getPath();
+        String name = (path == null || path.equals("/") || path.isEmpty())
+                ? "servers.html"
+                : path.substring(1);
+        if (name.contains("..")) {
+            return null;
+        }
+        try {
+            java.io.InputStream in = getAssets().open(name);
+            String mime = name.endsWith(".css") ? "text/css"
+                    : name.endsWith(".js") ? "application/javascript"
+                    : "text/html";
+            Log.i(TAG, "asset: " + name + " -> " + SERVERS_HOST);
+            return new android.webkit.WebResourceResponse(mime, "UTF-8", in);
+        } catch (Exception e) {
+            Log.w(TAG, "asset не найден: " + name);
+            return null;
+        }
     }
 
     /**
@@ -548,6 +665,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         if (url == null || url.isEmpty()) {
             return;
         }
+        serversScreen = false;
         bootstrapLoaded = false;
         serverPageLoaded = false;
         web.loadUrl(url);
@@ -579,6 +697,36 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         });
     }
 
+    /** Экран выбора сервера: локальный рантайм или компьютер в сети. */
+    public void showServers() {
+        serversScreen = true;
+        bootstrapLoaded = false;
+        serverPageLoaded = false;
+        Log.i(TAG, "экран серверов");
+        web.loadUrl(SERVERS_URL);
+    }
+
+    /**
+     * Профиль сервера сменился. Локальный — поднимаем рантайм и показываем онбординг,
+     * внешний — сразу грузим его UI (сервис переподключит поток событий к новому адресу).
+     */
+    public void restartForActiveServer() {
+        boolean local = ServerStore.isLocalActive(this);
+        String url = local ? "" : ServerStore.activeUrl(this);
+        Log.i(TAG, "переключение сервера: " + (local ? "локальный" : url));
+        serversScreen = false;
+        bootstrapLoaded = false;
+        serverPageLoaded = false;
+        pendingUrl = null;
+        RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Переключение сервера…", null);
+        if (local || url.isEmpty()) {
+            web.loadUrl(BOOTSTRAP_URL);
+        } else {
+            web.loadUrl(url);
+        }
+        RuntimeService.restart(this);
+    }
+
     private void showStatus(String text) {
         status.setText(text);
         status.setVisibility(View.VISIBLE);
@@ -605,14 +753,18 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                         } else {
                             evaluateBootstrapState();
                         }
-                    } else {
+                    } else if (!serversScreen) {
                         loadServer(url);
+                    } else {
+                        evaluateServersState();
                     }
                     break;
                 case FAILED:
                     progress.setVisibility(View.GONE);
                     showStatus(message);
-                    if (!bootstrapLoaded) {
+                    if (serversScreen) {
+                        evaluateServersState();
+                    } else if (!bootstrapLoaded) {
                         web.loadUrl(BOOTSTRAP_URL);
                     } else {
                         evaluateBootstrapState();
@@ -621,7 +773,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 default:
                     progress.setVisibility(View.VISIBLE);
                     showStatus(message);
-                    if (!bootstrapLoaded) {
+                    if (serversScreen) {
+                        evaluateServersState();
+                    } else if (!bootstrapLoaded) {
                         web.loadUrl(BOOTSTRAP_URL);
                     } else {
                         evaluateBootstrapState();
@@ -633,6 +787,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     private void evaluateBootstrapState() {
         String js = "window.ocmSetState && window.ocmSetState(" + lastStateJson + ");";
+        web.evaluateJavascript(js, null);
+    }
+
+    /** Экран серверов получает то же состояние рантайма, что и онбординг. */
+    private void evaluateServersState() {
+        String js = "window.ocmServersState && window.ocmServersState(" + lastStateJson + ");";
         web.evaluateJavascript(js, null);
     }
 

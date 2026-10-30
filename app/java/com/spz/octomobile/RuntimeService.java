@@ -123,11 +123,13 @@ public class RuntimeService extends Service {
                         + com.spz.octomobile.runtime.AppUpdater.appliedVersion(pathsAtStart));
             }
 
-            String dev = prefs().getString(AppConfig.PREF_DEV_SERVER, "");
-            if (dev != null && !dev.isEmpty()) {
-                // Отладочный режим: UI смотрит на внешний сервер (aarch64-бинарник в эмуляторе не живёт).
-                Log.i(TAG, "dev server: " + dev);
-                String devPass = prefs().getString(AppConfig.PREF_SERVER_PASS, "");
+            // Профиль сервера: локальный рантайм или внешний opencode на компьютере.
+            ServerStore.migrateLegacy(this);
+            String external = ServerStore.isLocalActive(this) ? "" : ServerStore.activeUrl(this);
+            if (external != null && !external.isEmpty()) {
+                String dev = external;
+                Log.i(TAG, "внешний сервер: " + dev);
+                String devPass = ServerStore.activePassword(this);
                 int devPort = devPort(dev);
                 if (devPort > 0) {
                     prefs().edit().putInt(AppConfig.PREF_LAST_PORT, devPort).apply();
