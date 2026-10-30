@@ -64,6 +64,14 @@
         if (!state.projects || typeof state.projects !== 'object') state.projects = {};
         if (!state.lastProjectID || typeof state.lastProjectID !== 'object') state.lastProjectID = {};
         if (!state.usedProjectIDs || typeof state.usedProjectIDs !== 'object') state.usedProjectIDs = {};
+        if (!state.recentlyClosed || typeof state.recentlyClosed !== 'object') state.recentlyClosed = {};
+
+        // «Закрытые» проекты (пункт «Закрыть» в меню строки) бандлы до 2.2.x
+        // держат в recentlyClosed: из projects они удаляются, а в надгробия
+        // не попадают — без этой проверки seed возвращал их при следующем
+        // запуске, и пользователь видел «удалённые» проекты снова.
+        var closedPaths = state.recentlyClosed['local'];
+        if (!closedPaths || typeof closedPaths !== 'object') closedPaths = [];
 
         var current = state.projects['local'];
         if (!current || !current.length || typeof current !== 'object') current = [];
@@ -142,13 +150,36 @@
         }
         tombPaths = keptPaths;
 
+        // Внутренние каталоги приложения и корень ФС проектами не являются:
+        // они попадали в /api/project побочным эффектом scoped-запросов
+        // (регистрация проекта — это просто запрос с location[directory]),
+        // и пользователь видел их в меню как «удалённые» проекты.
+        function isInternal(p) {
+            if (!p || p === '/') return true;
+            return p.indexOf('/data/user/0/') === 0 || p.indexOf('/data/data/') === 0;
+        }
+
+        var droppedInternal = 0;
+        var cleaned = [];
+        for (var c = 0; c < current.length; c++) {
+            if (current[c] && current[c].worktree && !isInternal(current[c].worktree)) {
+                cleaned.push(current[c]);
+            } else {
+                droppedInternal++;
+            }
+        }
+        if (droppedInternal) current = cleaned;
+
         var added = 0;
         var skipped = 0;
+        var skippedInternal = 0;
         for (var i = 0; i < SEED.length; i++) {
             var item = SEED[i];
             if (!item || !item.worktree) continue;
+            if (isInternal(item.worktree)) { skippedInternal++; continue; }
             if (item.id && tombs.indexOf(item.id) >= 0) { skipped++; continue; }
             if (tombPaths.indexOf(item.worktree) >= 0) { skipped++; continue; }
+            if (closedPaths.indexOf(item.worktree) >= 0) { skipped++; continue; }
             var exists = false;
             for (var j = 0; j < current.length; j++) {
                 if (current[j] && current[j].worktree === item.worktree) { exists = true; break; }
@@ -174,6 +205,14 @@
         if (!state.lastProject['local'] && current.length) {
             state.lastProject['local'] = current[0].worktree;
         }
+        // Активным не может быть проект, которого больше нет в списке
+        // (например, если это был внутренний каталог, убранный выше).
+        var lastPath = state.lastProject['local'];
+        var lastOk = false;
+        for (var lp = 0; lp < current.length; lp++) {
+            if (current[lp] && current[lp].worktree === lastPath) { lastOk = true; break; }
+        }
+        if (!lastOk && current.length) state.lastProject['local'] = current[0].worktree;
         localStorage.setItem(KEY, JSON.stringify(state));
         localStorage.setItem(ADDED_KEY, JSON.stringify(addedIds));
         localStorage.setItem(TOMB_KEY, JSON.stringify(tombs));
@@ -187,7 +226,7 @@
 
         if (window.OCMobile && window.OCMobile.log) {
             window.OCMobile.log('projects seed: +' + added + ', удалённых пропущено ' + skipped
-                + ', всего ' + current.length);
+                + ', служебных ' + skippedInternal + ', всего ' + current.length);
         }
     } catch (e) {
         if (window.OCMobile && window.OCMobile.log) {
