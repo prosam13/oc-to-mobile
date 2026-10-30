@@ -62,6 +62,9 @@
     min-height: 100vh; min-height: 100dvh;
     padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
     display: grid; align-content: start; gap: 14px;
+    /* Колонка не должна раздуваться от длинного текста: по умолчанию grid
+       тянется до min-content содержимого, из-за этого карточки уезжали за экран. */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .brand { display: flex; align-items: center; gap: 12px; }
@@ -97,6 +100,8 @@
     padding: 14px 15px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 20px 34px -28px #000;
     display: grid; gap: 10px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .card h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
@@ -110,11 +115,13 @@
     border: 1px solid var(--line);
     border-radius: 13px;
     background: var(--surface-2);
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
   .item.on { border-color: rgba(63, 185, 80, .45); box-shadow: inset 0 0 0 1px rgba(63, 185, 80, .12); }
-  .item .top { display: flex; align-items: baseline; gap: 8px; }
-  .item .name { font-weight: 600; font-size: 14.5px; }
-  .item .url { color: var(--dim); font: 12px/1.4 var(--mono); word-break: break-all; }
+  .item .top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .item .name { font-weight: 600; font-size: 14.5px; min-width: 0; overflow-wrap: anywhere; }
+  .item .url { color: var(--dim); font: 12px/1.4 var(--mono); word-break: break-all; overflow-wrap: anywhere; }
   .item .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
   .badge {
@@ -148,8 +155,8 @@
 
   .label { font-size: 12px; color: var(--muted); margin-bottom: -4px; }
 
-  .hint { color: var(--dim); font-size: 12px; }
-  .hint code { font: 11.5px var(--mono); color: var(--muted); }
+  .hint { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+  .hint code { font: 11.5px var(--mono); color: var(--muted); word-break: break-all; }
 
   .msg { font-size: 13px; padding: 9px 11px; border-radius: 10px; border: 1px solid; display: none; }
   .msg.show { display: block; }
@@ -522,8 +529,8 @@
   log('экран серверов готов');
 
   /**
-   * Состояние локального рантайма из MainActivity (то же, что у bootstrap.html).
-   * Экран не уводит в UI сам — показывает статус и даёт выбрать сервер.
+   * Состояние рантайма из MainActivity. Экран сам никуда не уводит: он показывает
+   * статус подготовки, а переход в UI делает приложение, когда сервис станет READY.
    */
   window.ocmServersState = function (state) {
     var el = document.getElementById('runtime');
@@ -532,13 +539,13 @@
     var text = (state && state.message) || '';
     if (name === 'READY') {
       el.className = 'runtime ok';
-      el.textContent = 'Локальный сервер готов' + (text ? ' · ' + text : '');
+      el.textContent = text ? 'Сервер готов · ' + text : 'Сервер готов';
     } else if (name === 'FAILED') {
       el.className = 'runtime err';
-      el.textContent = 'Локальный сервер не запустился' + (text ? ': ' + text : '');
+      el.textContent = 'Не удалось подключиться' + (text ? ': ' + text : '');
     } else {
       el.className = 'runtime';
-      el.textContent = 'Готовлю локальный сервер…' + (text ? ' ' + text : '');
+      el.textContent = text || 'Подключаюсь к серверу…';
     }
   };
 

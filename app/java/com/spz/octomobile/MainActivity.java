@@ -26,7 +26,6 @@ import com.spz.octomobile.runtime.HttpProbe;
 public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     private static final String TAG = "OCMobile";
-    private static final String BOOTSTRAP_URL = "file:///android_asset/bootstrap.html";
 
     /**
      * Экран выбора сервера. Живёт по https-адресу, который перехватывается в shouldInterceptRequest
@@ -46,8 +45,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private ProgressBar progress;
     private TextView status;
 
-    private boolean bootstrapLoaded = false;
     private String pendingUrl = null;
+    /** Пользователь выбрал сервер и ждёт его UI: грузим, как только сервис станет READY. */
+    private boolean wantServer = false;
     private String autoconnectJs = null;
     private String projectPickJs = null;
     private String notifyShimJs = null;
@@ -336,7 +336,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         String js = "window.ocmOnFolderPicked && window.ocmOnFolderPicked("
                 + (path == null ? "null" : quote(path)) + "," + canWrite + ")";
         Log.i(TAG, "picked folder: " + (path == null ? "<отменено>" : path) + " canWrite=" + canWrite);
-        if (web != null && path != null && !bootstrapLoaded) {
+        if (web != null && path != null && !serversScreen) {
             // В UI opencode своего обработчика нет — выбираем папку в его диалоге.
             projectPick(path);
             return;
@@ -550,11 +550,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (BOOTSTRAP_URL.equals(url)) {
-                    bootstrapLoaded = true;
-                    evaluateBootstrapState();
-                    return;
-                }
                 if (url != null && url.startsWith(SERVERS_URL)) {
                     serversScreen = true;
                     Log.i(TAG, "экран серверов загружен");
@@ -871,63 +866,47 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             return;
         }
         serversScreen = false;
-        bootstrapLoaded = false;
         serverPageLoaded = false;
         web.loadUrl(url);
-    }
-
-    /** UI готов, но онбординг не пройден — держим bootstrap и ждём «Начать». */
-    private boolean onboardingPending() {
-        return !getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
-                .getBoolean(AppConfig.PREF_ONBOARDED, false);
     }
 
     /** Пользователь нажал «Перезапустить»: перезапускаем сервис целиком. */
     public void startRuntimeRestart() {
         RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Перезапуск рантайма…", null);
-        if (!bootstrapLoaded) {
-            web.loadUrl(BOOTSTRAP_URL);
-        }
+        wantServer = false;
+        serversScreen = true;
+        showServers();
         RuntimeService.restart(this);
-    }
-
-    /** Вызывается из моста, когда пользователь нажал «Начать» в онбординге. */
-    public void onOnboardingDone() {
-        runOnUiThread(() -> {
-            pendingUrl = null;
-            RuntimeBus bus = RuntimeBus.get();
-            if (bus.state() == RuntimeBus.State.READY && bus.url() != null) {
-                loadServer(bus.url());
-            }
-        });
     }
 
     /** Экран выбора сервера: локальный рантайм или компьютер в сети. */
     public void showServers() {
         serversScreen = true;
-        bootstrapLoaded = false;
         serverPageLoaded = false;
         Log.i(TAG, "экран серверов");
         web.loadUrl(SERVERS_URL);
     }
 
     /**
-     * Профиль сервера сменился. Локальный — поднимаем рантайм и показываем онбординг,
-     * внешний — сразу грузим его UI (сервис переподключит поток событий к новому адресу).
+     * Профиль сервера сменился. Промежуточных экранов нет: остаёмся на экране выбора
+     * сервера (он показывает статус), а как только сервис станет READY, грузим UI.
+     * Порядок важен: сервис при подключении к внешнему серверу забирает список
+     * проектов, и UI должен грузиться уже после этого.
      */
     public void restartForActiveServer() {
         boolean local = ServerStore.isLocalActive(this);
         String url = local ? "" : ServerStore.activeUrl(this);
         Log.i(TAG, "переключение сервера: " + (local ? "локальный" : url));
-        serversScreen = false;
-        bootstrapLoaded = false;
+        wantServer = true;
         serverPageLoaded = false;
         pendingUrl = null;
-        RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Переключение сервера…", null);
-        // Всегда через bootstrap: сначала сервис подключается к серверу и забирает
-        // список проектов, затем onRuntimeState(READY) грузит UI. Если грузить адрес
-        // сразу, документ успевает загрузиться раньше списка и меню проектов пустое.
-        web.loadUrl(BOOTSTRAP_URL);
+        RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Подключаюсь к серверу…", null);
+        if (!serversScreen) {
+            serversScreen = true;
+            web.loadUrl(SERVERS_URL);
+        } else {
+            evaluateServersState();
+        }
         RuntimeService.restart(this);
     }
 
@@ -950,16 +929,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     progress.setVisibility(View.GONE);
                     // Строку состояния не показываем: UI opencode сам сообщает о готовности.
                     hideStatus();
-                    if (onboardingPending()) {
-                        // Первый запуск: не уводим в UI, пока не показан онбординг.
-                        if (!bootstrapLoaded) {
-                            web.loadUrl(BOOTSTRAP_URL);
-                        } else {
-                            evaluateBootstrapState();
-                        }
-                    } else if (!serversScreen) {
+                    if (wantServer) {
+                        // Пользователь выбрал сервер — сразу открываем его UI,
+                        // никаких промежуточных экранов.
+                        wantServer = false;
                         loadServer(url);
-                    } else {
+                    } else if (serversScreen) {
                         evaluateServersState();
                     }
                     break;
@@ -968,10 +943,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     showStatus(message);
                     if (serversScreen) {
                         evaluateServersState();
-                    } else if (!bootstrapLoaded) {
-                        web.loadUrl(BOOTSTRAP_URL);
-                    } else {
-                        evaluateBootstrapState();
                     }
                     break;
                 default:
@@ -979,22 +950,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     showStatus(message);
                     if (serversScreen) {
                         evaluateServersState();
-                    } else if (!bootstrapLoaded) {
-                        web.loadUrl(BOOTSTRAP_URL);
-                    } else {
-                        evaluateBootstrapState();
                     }
                     break;
             }
         });
     }
 
-    private void evaluateBootstrapState() {
-        String js = "window.ocmSetState && window.ocmSetState(" + lastStateJson + ");";
-        web.evaluateJavascript(js, null);
-    }
-
-    /** Экран серверов получает то же состояние рантайма, что и онбординг. */
+    /** Экран серверов получает состояние рантайма: подготовка, готовность, ошибка. */
     private void evaluateServersState() {
         String js = "window.ocmServersState && window.ocmServersState(" + lastStateJson + ");";
         web.evaluateJavascript(js, null);
@@ -1131,7 +1093,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack() && !BOOTSTRAP_URL.equals(web.getUrl())) {
+        if (web != null && !serversScreen && web.canGoBack()) {
             web.goBack();
             return;
         }

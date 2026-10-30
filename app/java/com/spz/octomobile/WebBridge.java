@@ -59,14 +59,11 @@ public class WebBridge {
                 .getBoolean(AppConfig.PREF_ONBOARDED, false);
     }
 
-    /** Онбординг пройден: дальше можно грузить UI, не дожидаясь следующих показов. */
+    /** Онбординг пройден. Отдельного экрана онбординга больше нет. */
     @JavascriptInterface
     public void setOnboarded() {
         activity.getSharedPreferences(AppConfig.PREFS, Context.MODE_PRIVATE)
                 .edit().putBoolean(AppConfig.PREF_ONBOARDED, true).apply();
-        if (activity instanceof MainActivity) {
-            ((MainActivity) activity).onOnboardingDone();
-        }
     }
 
     private static String quote(String s) {
