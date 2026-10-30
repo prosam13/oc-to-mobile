@@ -3,7 +3,9 @@ package com.ocmobile.runtime;
 import android.util.Log;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -38,7 +40,7 @@ public final class GuestShell {
     public static File write(Paths paths) throws IOException {
         StringBuilder s = new StringBuilder();
         s.append("#!/system/bin/sh\n");
-        s.append("# Сгенерировано OCmobile при запуске. Не редактировать — файл перезаписывается.\n");
+        s.append("# Сгенерировано OCmobile. Не редактировать: файл создаётся заново при старте приложения.\n");
         s.append("# Рецепт сверен с рабочим tixyq/opencode-android (writeOcShell).\n");
         s.append("B=$(dirname \"$0\")\n");
         s.append("F='").append(paths.files.getAbsolutePath()).append("'\n");
@@ -46,6 +48,9 @@ public final class GuestShell {
         s.append("GP='").append(GUEST_PREFIX).append("'\n");
         s.append("GH='").append(GUEST_HOME).append("'\n");
         s.append("unset LD_PRELOAD\n");
+        // HOME обязан быть гостевым путём: унаследованный хостовый ($F/...) внутри chroot
+        // резолвится от нового корня и попадает в пустой каталог-фантом.
+        s.append("export HOME=\"$GH\"\n");
         s.append("export PROOT_TMP_DIR='").append(paths.tmp.getAbsolutePath()).append("'\n");
         s.append("export TMPDIR=\"$PROOT_TMP_DIR\"\n");
         s.append("export PROOT_LOADER=\"$RT/libexec/proot/loader\"\n");
@@ -63,21 +68,39 @@ public final class GuestShell {
         s.append("if [ -f /linkerconfig/ld.config.txt ]; then\n");
         s.append("  A=\"$A -b /linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt\"\n");
         s.append("fi\n");
+        // Привязка самого префикса: без неё хостовые абсолютные пути ($F/usr, $F/home, $F/tmp)
+        // внутри chroot указывают на пустые каталоги, которые proot создаёт сам.
+        // Ставится до остальных привязок префикса: proot даёт приоритет более поздним.
+        s.append("A=\"$A -b $F:$F\"\n");
         s.append("A=\"$A -b $F/usr:$GP -b $F/usr:/usr\"\n");
         s.append("A=\"$A -b $F/home:$GH -b $F/home:/home\"\n");
         s.append("A=\"$A -b $F/tmp:/tmp -b $RT:$RT\"\n");
-        s.append("for d in bin etc lib share tmp var; do A=\"$A -b $F/usr/$d:/$d\"; done\n");
+        // tmp исключён: /tmp должен совпадать с PROOT_TMP_DIR/TMPDIR ($F/tmp), иначе
+        // скрипты видят пустой $F/usr/tmp, а proot пишет временные в $F/tmp.
+        s.append("for d in bin etc lib share var; do A=\"$A -b $F/usr/$d:/$d\"; done\n");
         s.append("for d in dev proc sys; do A=\"$A -b /$d:/$d\"; done\n");
         s.append("P=\"$RT/proot\"\n");
         s.append("if [ $# -gt 0 ]; then\n");
-        s.append("  exec \"$P\" $A -r \"$F\" -w \"$GH\" \"$GP/bin/sh\" -l -c \"$*\"\n");
+        // Флаги вызывающего (-l/-c) нельзя склеивать в строку команды: sh получил бы "-l"
+        // как команду и умер бы с "Illegal option -". Если первый аргумент — флаг,
+        // пробрасываем аргументы как есть; иначе трактуем строку как команду.
+        s.append("  case \"$1\" in\n");
+        s.append("    -*) exec \"$P\" $A -r \"$F\" -w \"$GH\" \"$GP/bin/sh\" \"$@\" ;;\n");
+        s.append("    *)  exec \"$P\" $A -r \"$F\" -w \"$GH\" \"$GP/bin/sh\" -l -c \"$*\" ;;\n");
+        s.append("  esac\n");
         s.append("fi\n");
         s.append("exec \"$P\" $A -r \"$F\" -w \"$GH\" \"$GP/bin/login\"\n");
 
+        String body = s.toString();
         File file = new File(paths.runtime, SCRIPT);
+        if (body.equals(read(file))) {
+            ProcessUtil.executable(file);
+            Log.i(TAG, "oc-shell актуален: " + file);
+            return file;
+        }
         FileOutputStream out = new FileOutputStream(file, false);
         try {
-            out.write(s.toString().getBytes("UTF-8"));
+            out.write(body.getBytes("UTF-8"));
             out.flush();
         } finally {
             SessionStore.close(out);
@@ -95,6 +118,37 @@ public final class GuestShell {
     public static void ensureRootfs(Paths paths) throws IOException {
         if (!paths.usr.isDirectory() || !paths.home.isDirectory() || !paths.tmp.isDirectory()) {
             throw new IOException("неполная раскладка files/: " + paths.files);
+        }
+    }
+
+    /**
+     * Читает сгенерированный скрипт, чтобы не перезаписывать файл с тем же содержимым
+     * (лишняя запись + лишний chmod на каждом старте).
+     */
+    private static String read(File file) {
+        if (!file.isFile()) {
+            return null;
+        }
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buf.write(chunk, 0, n);
+            }
+            return new String(buf.toByteArray(), "UTF-8");
+        } catch (IOException e) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // поток закрывается при выходе процесса
+                }
+            }
         }
     }
 
