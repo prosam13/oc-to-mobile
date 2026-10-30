@@ -35,6 +35,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
      */
     private static final String SERVERS_URL = "https://ocm.local/servers.html";
     private static final String SERVERS_HOST = "ocm.local";
+    /** Путь скрипта подстановки проектов (отдаётся перехватом на origin сервера). */
+    private static final String SEED_PATH = "/__ocm/projects_seed.js";
     private static final int REQ_PICK_FOLDER = 1001;
     private static final int REQ_STORAGE_PERMISSION = 1002;
     private static final int REQ_FILE_CHOOSER = 1003;
@@ -68,6 +70,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             new java.util.concurrent.ConcurrentHashMap<>();
     /** Чанки локали, которые патчить не нужно (feature-словари с плоскими ключами). */
     private final java.util.Set<String> i18nSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Шаблон assets/projects_seed.js (подстановка проектов сервера в localStorage). */
+    private String projectSeedJs = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -494,7 +498,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
                 Uri uri = Uri.parse(url);
                 android.webkit.WebResourceResponse local = interceptLocalAsset(uri);
-                return local != null ? local : interceptRussianChunk(uri);
+                if (local != null) {
+                    return local;
+                }
+                android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
+                return seed != null ? seed : interceptRussianChunk(uri);
             }
 
             @Override
@@ -502,7 +510,15 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                                                                              WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 android.webkit.WebResourceResponse local = interceptLocalAsset(uri);
-                return local != null ? local : interceptRussianChunk(uri);
+                if (local != null) {
+                    return local;
+                }
+                android.webkit.WebResourceResponse document = interceptMainDocument(uri, request.isForMainFrame());
+                if (document != null) {
+                    return document;
+                }
+                android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
+                return seed != null ? seed : interceptRussianChunk(uri);
             }
 
             @Override
@@ -596,6 +612,156 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             Log.w(TAG, "asset не найден: " + name);
             return null;
         }
+    }
+
+    /**
+     * Главный документ веб-интерфейса opencode: перед его разбором подставляем
+     * в localStorage список проектов сервера (см. assets/projects_seed.js).
+     *
+     * <p>Список проектов в opencode клиентский, поэтому на новом устройстве и на
+     * любом другом сервере (свой origin — свой localStorage) меню проектов пустое,
+     * хотя сервер их знает. Пишем только до инициализации UI: позже стор уже
+     * прочитан, а на pagehide он сохранит своё состояние и затрёт запись.
+     */
+    private android.webkit.WebResourceResponse interceptMainDocument(Uri uri, boolean mainFrame) {
+        if (!mainFrame || uri == null) {
+            return null;
+        }
+        String path = uri.getPath();
+        if (path == null || !(path.equals("/") || path.equals("/index.html"))) {
+            return null;
+        }
+        String active = ServerStore.activeUrl(this);
+        if (active == null || active.isEmpty()) {
+            // У локального профиля адрес подставляет рантайм при старте
+            // (ServerStore.localProfile отдаёт пустой url) — берём его отсюда.
+            active = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                    .getString(AppConfig.PREF_SERVER_BASE, "");
+        }
+        if (active == null || active.isEmpty()) {
+            return null;
+        }
+        String target = uri.getScheme() + "://" + uri.getAuthority();
+        if (!trimSlash(active).equalsIgnoreCase(trimSlash(target))) {
+            return null;
+        }
+        if (seedBody() == null) {
+            Log.i(TAG, "projects seed: список пуст, внедрение не нужно");
+            return null;
+        }
+        String html = com.spz.octomobile.runtime.HttpProbe.get(uri.toString(), serverPassword());
+        if (html == null || html.isEmpty()) {
+            Log.w(TAG, "projects seed: главный документ не получен, отдаём как есть");
+            return null;
+        }
+        // Внешний same-origin скрипт, а не inline: сервер отдаёт
+        // Content-Security-Policy script-src 'self', и inline-код браузер отклоняет.
+        String tag = "<script src=\"" + SEED_PATH + "\"></script>";
+        String out;
+        int head = html.indexOf("<head");
+        int close = head >= 0 ? html.indexOf('>', head) : -1;
+        if (close > 0) {
+            out = html.substring(0, close + 1) + tag + html.substring(close + 1);
+        } else {
+            out = tag + html;
+        }
+        Log.i(TAG, "projects seed: подключён в " + trimSlash(target));
+        return response("text/html", out.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Отдаёт скрипт подстановки проектов (тот же origin, что и страница: так его
+     * пропускает CSP сервера).
+     */
+    private android.webkit.WebResourceResponse interceptSeedScript(Uri uri) {
+        if (uri == null || !SEED_PATH.equals(uri.getPath())) {
+            return null;
+        }
+        String body = seedBody();
+        if (body == null) {
+            return response("application/javascript", "/* список проектов пуст */"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        Log.i(TAG, "projects seed: скрипт отдан (" + body.length() + " байт)");
+        return response("application/javascript", body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** Ответ WebView без кеширования: список проектов меняется между запусками. */
+    private static android.webkit.WebResourceResponse response(String mime, byte[] body) {
+        android.webkit.WebResourceResponse r = new android.webkit.WebResourceResponse(mime, "UTF-8",
+                new java.io.ByteArrayInputStream(body));
+        java.util.Map<String, String> headers = new java.util.HashMap<>();
+        headers.put("Cache-Control", "no-store");
+        r.setResponseHeaders(headers);
+        return r;
+    }
+
+    /**
+     * Код подстановки проектов: шаблон assets/projects_seed.js с JSON-списком
+     * каталогов из ответа сервера {@code GET /api/project} (поле {@code canonical}).
+     */
+    private String seedBody() {
+        String json = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                .getString(AppConfig.PREF_SERVER_PROJECTS, "");
+        if (json == null || json.trim().isEmpty()) {
+            return null;
+        }
+        if (projectSeedJs == null) {
+            try (java.io.InputStream in = getAssets().open("projects_seed.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                projectSeedJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "projects_seed.js не прочитан: " + e);
+                return null;
+            }
+        }
+        String seed;
+        try {
+            org.json.JSONArray items = new org.json.JSONArray(json);
+            org.json.JSONArray list = new org.json.JSONArray();
+            for (int i = 0; i < items.length(); i++) {
+                org.json.JSONObject p = items.optJSONObject(i);
+                if (p == null) {
+                    continue;
+                }
+                String dir = p.optString("canonical", "");
+                if (dir.isEmpty()) {
+                    continue;
+                }
+                org.json.JSONObject item = new org.json.JSONObject();
+                item.put("worktree", dir);
+                String id = p.optString("id", "");
+                if (!id.isEmpty()) {
+                    item.put("id", id);
+                }
+                list.put(item);
+            }
+            if (list.length() == 0) {
+                return null;
+            }
+            seed = list.toString();
+        } catch (Exception e) {
+            Log.w(TAG, "projects seed: список проектов не разобран: " + e);
+            return null;
+        }
+        return projectSeedJs.replace("__OCM_PROJECTS__", seed);
+    }
+
+    /** Сравнение адресов серверов без учёта хвостового слэша. */
+    private static String trimSlash(String s) {
+        if (s == null) {
+            return "";
+        }
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '/') {
+            end--;
+        }
+        return s.substring(0, end);
     }
 
     /**

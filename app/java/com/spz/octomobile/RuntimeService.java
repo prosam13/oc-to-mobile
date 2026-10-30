@@ -136,6 +136,7 @@ public class RuntimeService extends Service {
                 }
                 prefs().edit().putString(AppConfig.PREF_SERVER_BASE, stripSlash(dev)).apply();
                 startEventStream(dev, devPass);
+                loadServerProjects(dev, devPass);
                 bus.publish(RuntimeBus.State.READY, "внешний сервер: " + dev, dev);
                 maybeCheckUpdates(new Paths(getFilesDir()), true);
                 return;
@@ -230,6 +231,7 @@ public class RuntimeService extends Service {
 
             String url = "http://127.0.0.1:" + port + "/";
             startEventStream("http://127.0.0.1:" + port, password);
+            loadServerProjects("http://127.0.0.1:" + port, password);
             bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
             maybeCheckUpdates(paths, false);
             updateNotification(getString(R.string.notif_ready));
@@ -292,6 +294,28 @@ public class RuntimeService extends Service {
         }, "ocm-update-check");
         t.setDaemon(true);
         t.start();
+    }
+
+    /**
+     * Забирает список проектов сервера и кладёт его в prefs: {@code MainActivity}
+     * подставит эти проекты в localStorage веб-интерфейса до его инициализации.
+     *
+     * <p>Список проектов opencode хранит на клиенте, поэтому без этой подстановки
+     * на новом устройстве (или на другом сервере — у него свой origin и свой
+     * localStorage) меню проектов пустое, хотя сервер проекты знает.
+     */
+    private void loadServerProjects(String baseUrl, String password) {
+        try {
+            String json = HttpProbe.get(stripSlash(baseUrl) + "/api/project", password);
+            if (json == null || !json.trim().startsWith("[")) {
+                Log.w(TAG, "проекты: сервер не отдал список");
+                return;
+            }
+            prefs().edit().putString(AppConfig.PREF_SERVER_PROJECTS, json).apply();
+            Log.i(TAG, "проекты: список сохранён, " + json.length() + " байт");
+        } catch (Throwable t) {
+            Log.w(TAG, "проекты: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
     }
 
     /** Запускает подписку на события сервера (SSE) — уведомления о запросах разрешения. */

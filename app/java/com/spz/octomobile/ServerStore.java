@@ -171,7 +171,12 @@ public final class ServerStore {
 
     public static void setActive(Context ctx, String id) {
         String value = (id == null || id.isEmpty()) ? LOCAL_ID : id;
-        prefs(ctx).edit().putString(AppConfig.PREF_ACTIVE_SERVER, value).apply();
+        prefs(ctx).edit()
+                .putString(AppConfig.PREF_ACTIVE_SERVER, value)
+                // Список проектов принадлежит серверу: при смене профиля старый
+                // не должен попасть в интерфейс нового (пока тот не ответил).
+                .remove(AppConfig.PREF_SERVER_PROJECTS)
+                .apply();
         Log.i(TAG, "server store: активный профиль: " + value);
     }
 

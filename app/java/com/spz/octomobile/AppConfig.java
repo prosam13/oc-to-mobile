@@ -40,6 +40,15 @@ public final class AppConfig {
      */
     public static final String PREF_SERVER_BASE = "server_base";
 
+    /**
+     * Ключ prefs: JSON-ответ {@code GET /api/project} активного сервера.
+     * Список проектов в веб-интерфейсе opencode хранится на клиенте
+     * (localStorage, ключ {@code opencode.global.dat:server}), поэтому на новом
+     * устройстве он пуст, хотя сервер проекты знает. Мы забираем список в фоне
+     * и подставляем в страницу до инициализации интерфейса.
+     */
+    public static final String PREF_SERVER_PROJECTS = "server_projects";
+
     /** Ключ prefs: сколько раз подряд сервер не поднялся (для самолечения). */
     public static final String PREF_FAST_FAILURES = "fast_failures";
 
