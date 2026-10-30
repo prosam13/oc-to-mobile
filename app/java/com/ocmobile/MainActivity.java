@@ -29,6 +29,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private static final String BOOTSTRAP_URL = "file:///android_asset/bootstrap.html";
     private static final int REQ_PICK_FOLDER = 1001;
     private static final int REQ_STORAGE_PERMISSION = 1002;
+    private static final int REQ_FILE_CHOOSER = 1003;
 
     private WebView web;
     private ProgressBar progress;
@@ -46,6 +47,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     /** Activity видна пользователю (onResume..onPause). */
     private boolean foreground = false;
     private android.content.BroadcastReceiver closedReceiver = null;
+    /** Ждёт ответа системного выбора файла для <input type="file"> в UI. */
+    private android.webkit.ValueCallback<Uri[]> fileChooserCallback = null;
     private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
     /** Готовые (дополненные) чанки русской локали: url -> js. */
     private final java.util.concurrent.ConcurrentHashMap<String, String> i18nCache =
@@ -195,6 +198,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER) {
+            deliverChosenFiles(resultCode, data);
+            return;
+        }
         if (requestCode != REQ_PICK_FOLDER) {
             return;
         }
@@ -205,6 +212,81 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             canWrite = data.getBooleanExtra(com.ocmobile.ui.FolderPickerActivity.EXTRA_CAN_WRITE, false);
         }
         deliverPickedFolder(path, canWrite);
+    }
+
+    /**
+     * <input type="file"> в WebView сам по себе не работает: хост обязан показать
+     * системный выбор файла и вернуть результат в callback. Без этого кнопка
+     * «прикрепить» в чате opencode не открывает ничего.
+     */
+    private boolean openFileChooser(android.webkit.ValueCallback<Uri[]> callback,
+                                    WebChromeClient.FileChooserParams params) {
+        if (fileChooserCallback != null) {
+            fileChooserCallback.onReceiveValue(null);
+        }
+        fileChooserCallback = callback;
+
+        java.util.List<String> mimes = new java.util.ArrayList<>();
+        if (params != null && params.getAcceptTypes() != null) {
+            for (String raw : params.getAcceptTypes()) {
+                if (raw == null) {
+                    continue;
+                }
+                String t = raw.trim().toLowerCase();
+                // Расширения (.png) и пустые строки в MIME-фильтр Android не годятся.
+                if (t.isEmpty() || t.startsWith(".")) {
+                    continue;
+                }
+                if (!mimes.contains(t)) {
+                    mimes.add(t);
+                }
+            }
+        }
+
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimes.isEmpty() ? "*/*" : mimes.get(0));
+        if (mimes.size() > 1) {
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+        }
+        if (params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+
+        try {
+            startActivityForResult(intent, REQ_FILE_CHOOSER);
+            Log.i(TAG, "file chooser: запрошен выбор файла, mime=" + mimes
+                    + " multiple=" + intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "file chooser: не удалось открыть выбор файла — " + e);
+            fileChooserCallback = null;
+            callback.onReceiveValue(null);
+            return false;
+        }
+    }
+
+    /** Результат системного выбора файла — отдаём его в WebView (null = отмена). */
+    private void deliverChosenFiles(int resultCode, Intent data) {
+        android.webkit.ValueCallback<Uri[]> cb = fileChooserCallback;
+        fileChooserCallback = null;
+        if (cb == null) {
+            return;
+        }
+        Uri[] uris = null;
+        if (resultCode == RESULT_OK && data != null) {
+            android.content.ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                uris = new Uri[clip.getItemCount()];
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    uris[i] = clip.getItemAt(i).getUri();
+                }
+            } else if (data.getData() != null) {
+                uris = new Uri[]{data.getData()};
+            }
+        }
+        Log.i(TAG, "file chooser: " + (uris == null ? "<отменено>" : "выбрано файлов: " + uris.length));
+        cb.onReceiveValue(uris);
     }
 
     private void deliverPickedFolder(String path, boolean canWrite) {
@@ -302,7 +384,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        // Вложения в чате opencode приходят из системного выбора как content:// URI.
+        // При false WebView откажется их читать — файлы «не прикрепляются».
+        s.setAllowContentAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(100);
         s.setBuiltInZoomControls(false);
@@ -323,6 +407,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 Log.i(TAG, "[console:" + msg.messageLevel() + "] " + msg.message()
                         + " @" + msg.sourceId() + ":" + msg.lineNumber());
                 return false;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view,
+                                             android.webkit.ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                return openFileChooser(callback, params);
             }
         });
         web.setWebViewClient(new WebViewClient() {

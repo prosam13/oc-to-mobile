@@ -312,6 +312,36 @@ hasFocus=true`) → показ не запускается вовсе; тап д
 для двух полных словарей (`ru-KyrcqG2K.js`, `ru-8kJhnftx.js`), системные уведомления
 и остальной UI не затронуты.
 
+#### Вложения в чате: выбор файлов
+
+**Проблема.** Кнопка «скрепка» в композере не открывала выбор файла: в `WebChromeClient`
+не было `onShowFileChooser` (Android WebView сам диалог не показывает), а
+`setAllowContentAccess(false)` не дал бы прочитать `content://` URI, которые отдают
+системные провайдеры.
+
+**Решение.** `MainActivity`: `setAllowContentAccess(true)`; `onShowFileChooser` →
+`openFileChooser()` собирает MIME из `FileChooserParams.getAcceptTypes()` (пустые и
+расширения вида `.png` отбрасываются), запускает `ACTION_OPEN_DOCUMENT` с
+`CATEGORY_OPENABLE`, `EXTRA_MIME_TYPES`, `EXTRA_ALLOW_MULTIPLE` при `MODE_OPEN_MULTIPLE`
+и ждёт результата в `REQ_FILE_CHOOSER`; `deliverChosenFiles()` собирает `Uri[]` из
+`ClipData` или `getData()` и отдаёт в `ValueCallback`. Незавершённый предыдущий callback
+закрывается `onReceiveValue(null)`, чтобы WebView не завис на ожидании.
+
+**Почему так, а не иначе:**
+- `ACTION_OPEN_DOCUMENT` (а не `ACTION_GET_CONTENT`) отдаёт стабильные URI от
+  DocumentsProvider и поддерживает несколько файлов одним выбором;
+- MIME передаётся из атрибута `accept`, поэтому в диалоге сразу видны нужные типы,
+  но при пустом `accept` ставится `*/*` — иначе часть провайдеров пустой список
+  трактует как «ничего нельзя выбрать»;
+- `setAllowContentAccess(true)` обязателен: без него WebView получает URI, но не может
+  его прочитать, и вложение молча не появляется.
+
+**Проверено:** тап «скрепка» → «Изображения и файлы» (это dropdown, а не прямой вызов
+input) → системный DocumentsUI → `file chooser: выбрано файлов: 1` → превью в композере
+(`blob:` URL, файл лежит в IndexedDB `opencode-drafts/blobs`) → отправка →
+`GET /api/session/<id>/message` показывает `files[0].data` с base64 JPEG на 4,6 МБ,
+то есть файл уходит в модель вместе с сообщением.
+
 **DoD:** можно отдать людям.
 
 **Итого MVP: ~8–12 дней** при активной работе. Критический путь — Этапы 0 и 2.
