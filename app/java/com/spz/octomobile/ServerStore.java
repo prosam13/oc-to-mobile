@@ -176,6 +176,7 @@ public final class ServerStore {
                 // Список проектов принадлежит серверу: при смене профиля старый
                 // не должен попасть в интерфейс нового (пока тот не ответил).
                 .remove(AppConfig.PREF_SERVER_PROJECTS)
+                .remove(AppConfig.PREF_SERVER_PROJECTS_EMPTY)
                 .apply();
         Log.i(TAG, "server store: активный профиль: " + value);
     }

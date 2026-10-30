@@ -49,6 +49,13 @@ public final class AppConfig {
      */
     public static final String PREF_SERVER_PROJECTS = "server_projects";
 
+    /**
+     * Ключ prefs: JSON-массив каталогов, которые сервер знает, но в которых нет
+     * ни одной сессии (побочный эффект scoped-запросов: медиа-папки, служебные
+     * каталоги). Подстановка проектов их не добавляет и вычищает из списка.
+     */
+    public static final String PREF_SERVER_PROJECTS_EMPTY = "server_projects_empty";
+
     /** Ключ prefs: сколько раз подряд сервер не поднялся (для самолечения). */
     public static final String PREF_FAST_FAILURES = "fast_failures";
 

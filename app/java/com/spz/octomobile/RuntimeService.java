@@ -306,13 +306,19 @@ public class RuntimeService extends Service {
      */
     private void loadServerProjects(String baseUrl, String password) {
         try {
-            String json = HttpProbe.get(stripSlash(baseUrl) + "/api/project", password);
+            java.util.List<String> empty = new java.util.ArrayList<String>();
+            String json = HttpProbe.projectsWithSessions(stripSlash(baseUrl), password, empty);
             if (json == null || !json.trim().startsWith("[")) {
                 Log.w(TAG, "проекты: сервер не отдал список");
                 return;
             }
-            prefs().edit().putString(AppConfig.PREF_SERVER_PROJECTS, json).apply();
-            Log.i(TAG, "проекты: список сохранён, " + json.length() + " байт");
+            prefs().edit()
+                    .putString(AppConfig.PREF_SERVER_PROJECTS, json)
+                    .putString(AppConfig.PREF_SERVER_PROJECTS_EMPTY,
+                            new org.json.JSONArray(empty).toString())
+                    .apply();
+            Log.i(TAG, "проекты: список сохранён, " + json.length() + " байт, без сессий "
+                    + empty.size());
         } catch (Throwable t) {
             Log.w(TAG, "проекты: " + t.getClass().getSimpleName() + ": " + t.getMessage());
         }

@@ -76,6 +76,19 @@
         var current = state.projects['local'];
         if (!current || !current.length || typeof current !== 'object') current = [];
 
+        // Закрытый проект мог вернуться в список прежними версиями seed
+        // (они не смотрели на recentlyClosed). Вычищаем такие записи:
+        // то, что пользователь закрыл, не должно висеть в меню.
+        if (closedPaths.length) {
+            var keptCurrent = [];
+            for (var rq = 0; rq < current.length; rq++) {
+                var itemPath = current[rq] && current[rq].worktree;
+                if (itemPath && closedPaths.indexOf(itemPath) >= 0) continue;
+                keptCurrent.push(current[rq]);
+            }
+            if (keptCurrent.length !== current.length) current = keptCurrent;
+        }
+
         var used = state.usedProjectIDs['local'];
         if (!used || typeof used !== 'object') used = [];
 
@@ -150,6 +163,32 @@
         }
         tombPaths = keptPaths;
 
+        // «Закрыть» — это удаление проекта: путь остаётся в recentlyClosed только
+        // до тех пор, пока проект не откроют снова, а интерфейс чистит этот
+        // список сам (open() убирает запись). Без надгробия закрытый проект
+        // возвращался, как только recentlyClosed оказывался пуст.
+        for (var rc = 0; rc < closedPaths.length; rc++) {
+            if (closedPaths[rc] && tombPaths.indexOf(closedPaths[rc]) < 0) {
+                tombPaths.push(closedPaths[rc]);
+            }
+        }
+
+        // Каталоги, которые сервер знает, но в которых нет ни одной сессии: это
+        // не проекты пользователя, а побочный эффект scoped-запросов (медиа-папки,
+        // служебные каталоги). Не добавляем их и вычищаем из уже накопленного
+        // списка — иначе они висят в меню как «удалённые» проекты.
+        var emptyPaths = __OCM_EMPTY__;
+        if (!emptyPaths || typeof emptyPaths !== 'object') emptyPaths = [];
+        if (emptyPaths.length) {
+            var cleanedCurrent = [];
+            for (var ec = 0; ec < current.length; ec++) {
+                var ecPath = current[ec] && current[ec].worktree;
+                if (ecPath && emptyPaths.indexOf(ecPath) >= 0) continue;
+                cleanedCurrent.push(current[ec]);
+            }
+            if (cleanedCurrent.length !== current.length) current = cleanedCurrent;
+        }
+
         // Внутренние каталоги приложения и корень ФС проектами не являются:
         // они попадали в /api/project побочным эффектом scoped-запросов
         // (регистрация проекта — это просто запрос с location[directory]),
@@ -173,6 +212,7 @@
         var added = 0;
         var skipped = 0;
         var skippedInternal = 0;
+        var skippedEmpty = 0;
         for (var i = 0; i < SEED.length; i++) {
             var item = SEED[i];
             if (!item || !item.worktree) continue;
@@ -180,6 +220,7 @@
             if (item.id && tombs.indexOf(item.id) >= 0) { skipped++; continue; }
             if (tombPaths.indexOf(item.worktree) >= 0) { skipped++; continue; }
             if (closedPaths.indexOf(item.worktree) >= 0) { skipped++; continue; }
+            if (emptyPaths.indexOf(item.worktree) >= 0) { skippedEmpty++; continue; }
             var exists = false;
             for (var j = 0; j < current.length; j++) {
                 if (current[j] && current[j].worktree === item.worktree) { exists = true; break; }
@@ -226,7 +267,8 @@
 
         if (window.OCMobile && window.OCMobile.log) {
             window.OCMobile.log('projects seed: +' + added + ', удалённых пропущено ' + skipped
-                + ', служебных ' + skippedInternal + ', всего ' + current.length);
+                + ', служебных ' + skippedInternal + ', без сессий ' + skippedEmpty
+                + ', всего ' + current.length);
         }
     } catch (e) {
         if (window.OCMobile && window.OCMobile.log) {

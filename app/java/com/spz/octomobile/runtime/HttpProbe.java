@@ -155,6 +155,98 @@ public final class HttpProbe {
     }
 
     /**
+     * Список проектов сервера, в которых есть хотя бы одна сессия.
+     *
+     * <p>Зачем фильтр. Проект в opencode — это каталог, попавший в реестр сервера;
+     * он регистрируется побочным эффектом любого scoped-запроса (просмотр файлов,
+     * терминал, поиск), поэтому в {@code GET /api/project} лежат системные и
+     * медиа-каталоги, которые пользователь проектами не считает. Если подставлять
+     * их в меню, они висят там как «удалённые». Проект без сессий показывать нечего:
+     * сессий нет — нет ни истории, ни работы. Проект, созданный пользователем
+     * вручную, интерфейс добавляет в список сам, этот фильтр его не касается.
+     *
+     * <p>Предохранитель: если у сервера вообще нет проектов с сессиями (или запрос
+     * не удался), возвращается исходный список — пустое меню хуже лишних строк.
+     *
+     * @return JSON-массив проектов либо {@code null}, если сервер не ответил
+     */
+    public static String projectsWithSessions(String baseUrl, String password,
+                                              java.util.List<String> emptyOut) {
+        String json = get(stripSlash(baseUrl) + "/api/project", password);
+        if (json == null || !json.trim().startsWith("[")) {
+            return null;
+        }
+        try {
+            org.json.JSONArray all = new org.json.JSONArray(json);
+            org.json.JSONArray kept = new org.json.JSONArray();
+            java.util.Set<String> seen = new java.util.LinkedHashSet<String>();
+            int withoutSessions = 0;
+            for (int i = 0; i < all.length(); i++) {
+                org.json.JSONObject p = all.optJSONObject(i);
+                if (p == null) {
+                    continue;
+                }
+                String dir = p.optString("canonical", "");
+                if (dir.isEmpty() || !seen.add(dir)) {
+                    continue;
+                }
+                if (hasSessions(baseUrl, password, dir)) {
+                    kept.put(p);
+                } else {
+                    withoutSessions++;
+                    if (emptyOut != null) {
+                        emptyOut.add(dir);
+                    }
+                }
+            }
+            Log.i(TAG, "проекты: с сессиями " + kept.length() + ", без сессий " + withoutSessions);
+            if (kept.length() == 0) {
+                if (emptyOut != null) {
+                    emptyOut.clear();
+                }
+                return json;
+            }
+            return kept.toString();
+        } catch (Exception e) {
+            Log.w(TAG, "проекты: разбор /api/project: " + e);
+            if (emptyOut != null) {
+                emptyOut.clear();
+            }
+            return json;
+        }
+    }
+
+    /** Есть ли у каталога хотя бы одна сессия. Сбой запроса — «есть» (не терять проект). */
+    private static boolean hasSessions(String baseUrl, String password, String dir) {
+        String body = get(stripSlash(baseUrl) + "/api/session?limit=1&directory=" + encode(dir),
+                password);
+        if (body == null) {
+            return true;
+        }
+        int start = body.indexOf("\"data\"");
+        if (start < 0) {
+            return true;
+        }
+        int open = body.indexOf('[', start);
+        int close = open < 0 ? -1 : body.indexOf(']', open);
+        if (open < 0 || close < 0) {
+            return true;
+        }
+        return body.substring(open + 1, close).trim().length() > 0;
+    }
+
+    private static String stripSlash(String s) {
+        if (s == null) {
+            return "";
+        }
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '/') {
+            end--;
+        }
+        return s.substring(0, end);
+    }
+
+    /**
      * GET с произвольным паролем и возвратом HTTP-кода вместе с телом.
      * Нужен экрану серверов: проверка /api/info, обмен кода pairing на пароль
      * ({@code GET /auth/connect/<code>} → {@code {"token":"…"}}).

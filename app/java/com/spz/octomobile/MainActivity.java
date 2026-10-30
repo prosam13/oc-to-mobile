@@ -751,7 +751,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             Log.w(TAG, "projects seed: список проектов не разобран: " + e);
             return null;
         }
-        return projectSeedJs.replace("__OCM_PROJECTS__", seed);
+        String empty = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                .getString(AppConfig.PREF_SERVER_PROJECTS_EMPTY, "[]");
+        if (empty == null || !empty.trim().startsWith("[")) {
+            empty = "[]";
+        }
+        return projectSeedJs.replace("__OCM_PROJECTS__", seed)
+                .replace("__OCM_EMPTY__", empty);
     }
 
     /** Сравнение адресов серверов без учёта хвостового слэша. */
