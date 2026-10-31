@@ -77,6 +77,6 @@ Icons (лицензия Apache-2.0, <https://fonts.google.com/icons>).
 
 ## Что делает само приложение
 
-Код OC to mobile (`app/java/com/ocmobile/**`, `tools/**`) — оригинальный, написан для
+Код OC to mobile (`app/java/com/spz/octomobile/**`, `tools/**`) — оригинальный, написан для
 этого проекта, лицензия MIT (см. `LICENSE`). Лицензия MIT не распространяется на
 сторонние бинарники из таблицы выше: у каждого своя.

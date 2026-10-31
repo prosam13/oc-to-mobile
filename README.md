@@ -53,7 +53,7 @@ python tools\build.py --with-runtime  # включить payload (APK ~340 МБ)
 python tools\build.py --release       # без debuggable, для релиза
 ```
 
-Результат — `build/ocmobile-debug.apk` или `build/ocmobile-release.apk`.
+Результат — `build/octomobile-debug.apk` или `build/octomobile-release.apk`.
 Сборка идёт через `aapt2 → javac --release 8 → d8 → zip → zipalign → apksigner`,
 ключ хранится в `_signing/` (создаётся при первой сборке, в git не попадает).
 

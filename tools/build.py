@@ -4,7 +4,7 @@
 Цепочка: aapt2 compile -> aapt2 link -> javac -> d8 -> zip -> zipalign -> apksigner.
 
 Примеры:
-    python tools/build.py                # debug-сборка build/ocmobile-debug.apk
+    python tools/build.py                # debug-сборка build/octomobile-debug.apk
     python tools/build.py --install      # собрать и поставить на подключённое устройство
     python tools/build.py --release      # release-сборка (тот же ключ, без -debug в имени)
 """
@@ -39,11 +39,15 @@ DEX_DIR = os.path.join(BUILD_DIR, "dex")
 UNSIGNED_APK = os.path.join(BUILD_DIR, "unsigned.apk")
 ALIGNED_APK = os.path.join(BUILD_DIR, "aligned.apk")
 
-KEYSTORE = os.path.join(SIGN_DIR, "ocmobile.jks")
-KS_ALIAS = "ocmobile"
-KS_PASS = "ocmobile"          # dev-ключ; для релизов заменить и хранить вне репозитория
+KEYSTORE = os.path.join(SIGN_DIR, "octomobile.jks")
+KS_ALIAS = "octomobile"
+KS_PASS = "octomobile"        # dev-ключ; для релизов заменить и хранить вне репозитория
+KS_DNAME = "CN=Octo Mobile, OU=Mobile, O=OctoMobile, C=RU"
 
 APP_ID = "com.spz.octomobile"
+# targetSdk 34: Play Protect не блокирует установку, только начиная с targetSdk,
+# который не ниже текущего API более чем на 2 версии (Android 16 = API 36).
+TARGET_SDK = 34
 DEFAULT_VERSION_CODE = 2
 DEFAULT_VERSION_NAME = "0.1.1"
 
@@ -173,7 +177,7 @@ def ensure_keystore() -> None:
         "-keyalg", "RSA", "-keysize", "2048",
         "-validity", "10000",
         "-storepass", KS_PASS, "-keypass", KS_PASS,
-        "-dname", "CN=OC Mobile, OU=Mobile, O=OC, L=, S=, C=RU",
+        "-dname", KS_DNAME,
     ])
 
 
@@ -246,7 +250,7 @@ def link_resources(aapt2: str, android_jar: str, version_code: int, version_name
         "-R", RES_ZIP,
         "--java", GEN_DIR,
         "--min-sdk-version", "28",
-        "--target-sdk-version", "28",
+        "--target-sdk-version", str(TARGET_SDK),
         "--version-code", str(version_code),
         "--version-name", version_name,
         "--auto-add-overlay",
@@ -392,7 +396,7 @@ def main(argv: list[str]) -> int:
     log("7/8 zipalign")
     align(zipalign)
     suffix = "release" if args.release else "debug"
-    out_apk = os.path.join(BUILD_DIR, f"ocmobile-{suffix}.apk")
+    out_apk = os.path.join(BUILD_DIR, f"octomobile-{suffix}.apk")
     log("8/8 подпись")
     sign(apksigner, out_apk)
     verify(apksigner, out_apk)

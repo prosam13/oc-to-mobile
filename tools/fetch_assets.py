@@ -11,7 +11,7 @@ import urllib.request
 
 
 def get(url, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": "ocmobile-fetch"})
+    req = urllib.request.Request(url, headers={"User-Agent": "octomobile-fetch"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
