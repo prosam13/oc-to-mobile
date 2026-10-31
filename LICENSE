@@ -23,5 +23,5 @@ SOFTWARE.
 ---
 
 Сторонние компоненты, входящие в APK (opencode, Termux userland, proot, talloc,
-libandroid-shmem), распространяются под своими лицензиями — см. NOTICES.md.
+libandroid-shmem, librust_pty), распространяются под своими лицензиями — см. NOTICES.md.
 Лицензия MIT выше относится только к коду самого OC to mobile.
