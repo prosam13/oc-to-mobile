@@ -82,14 +82,20 @@ public final class RuntimeInstaller {
     }
 
     public boolean payloadPresent() {
+        return assetExists(asset("payload.json"));
+    }
+
+    /** Есть ли такой ассет в сборке (не бросает исключение). */
+    private boolean assetExists(String name) {
         try {
-            InputStream in = context.getAssets().open(asset("payload.json"));
+            InputStream in = context.getAssets().open(name);
             in.close();
             return true;
         } catch (IOException e) {
             return false;
         }
     }
+
 
     /**
      * Гарантирует установленный рантайм.
@@ -115,7 +121,12 @@ public final class RuntimeInstaller {
         boolean markerMatches = marker.isFile() && payload.equals(readFile(marker));
         boolean binariesOk = new File(paths.runtime, "opencode").isFile()
                 && new File(paths.runtime, "proot").isFile()
-                && new File(paths.usr, "bin/sh").exists();
+                && new File(paths.usr, "bin/sh").exists()
+                // libbun-pty: если ассет есть в сборке, он должен лежать и на диске,
+                // иначе установка считается неполной (иначе после обновления
+                // приложения без переустановки рантайма терминал останется сломан).
+                && (!assetExists(asset("lib/librust_pty_arm64.so"))
+                        || new File(paths.runtime, "librust_pty_arm64.so").isFile());
         if (markerMatches && binariesOk) {
             Log.i(TAG, "рантайм уже установлен (" + abi + "), распаковка не нужна");
             return null;
@@ -159,7 +170,12 @@ public final class RuntimeInstaller {
             }
 
             lastStage = "библиотеки proot";
-            String[] libs = {"libtalloc.so.2", "libandroid-shmem.so"};
+            // librust_pty_arm64.so — нативная библиотека bun-pty под bionic (glibc-вариант,
+            // вшитый в bunfs сервера, падает на Android: "libpthread.so.0 not found").
+            // ServerProcess выставляет на неё BUN_PTY_LIB, иначе терминал в Web UI
+            // отвечает 500 "evaluating 'i.symbols'". Ассет опционален: без него
+            // приложение работает как раньше, недоступен только терминал.
+            String[] libs = {"libtalloc.so.2", "libandroid-shmem.so", "librust_pty_arm64.so"};
             for (String lib : libs) {
                 try {
                     ZipExtract.copyAsset(assets, asset("lib/" + lib), new File(paths.runtime, lib), null);

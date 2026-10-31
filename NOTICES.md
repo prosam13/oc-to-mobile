@@ -17,6 +17,19 @@ OC to mobile не содержит собственного сервера и н
 | proot | `bin/proot`, `libexec/proot/loader`, `libexec/proot/loader32` | 5.1.107.101 | GPL-2.0 | пакет `proot` из `packages.termux.dev` (`termux/proot`) |
 | talloc | `lib/libtalloc.so.2` | 2.5.0 | LGPL-3.0-or-later | пакет `libtalloc` из `packages.termux.dev` (`termux/libtalloc`) |
 | libandroid-shmem | `lib/libandroid-shmem.so` | 0.7 | BSD-3-Clause | пакет `libandroid-shmem` из `packages.termux.dev` (`termux/libandroid-shmem`) |
+| librust_pty (bun-pty, bionic) | `lib/librust_pty_arm64.so` | graft из PR #40, sha256 `58aeeb46…1c2d` | MIT | `TanakaLun/opencode-termux`, PR «fix(pty): graft bionic librust_pty», сборка `tools/bun-pty-embed/build-embed.sh` |
+
+## librust_pty (bun-pty, bionic)
+
+Встроенная в серверный bunfs библиотека bun-pty собрана под glibc и на Android не
+открывается (`libpthread.so.0 not found`), из-за чего в Web UI не создаётся
+терминал (`POST /api/pty` → 500, `undefined is not an object (evaluating
+'i.symbols')`). Поэтому рядом с сервером лежит bionic-вариант той же библиотеки
+(558 символов, 8 экспортов `bun_pty_*`), а `ServerProcess` указывает на него через
+`BUN_PTY_LIB`. Файл распространяется без изменений, sha256
+`58aeeb4647cdcdb7e4d9f855ebaa75339ab934039d7ddd977a0be5a3b5cf1c2d`. Логика
+замены и сборки — `tools/transplant/swap_pty.py` и `tools/bun-pty-embed/` в
+указанном репозитории.
 
 ## opencode
 
