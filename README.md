@@ -7,7 +7,7 @@ opencode, работающий на телефоне. Не клиент к чу�
 веб-интерфейс в WebView и отдаёт агенту shell через Termux-userland под proot.
 Никаких внешних серверов, аккаунтов и телеметрии.
 
-**Скачать:** [GitHub Releases, v0.3.27](https://github.com/prosam13-ui/opencode_android/releases/latest) — APK с рантаймом внутри (~134 МБ), arm64, Android 9+.
+**Скачать:** [GitHub Releases, v0.3.32](https://github.com/prosam13-ui/opencode_android/releases/latest) — APK с рантаймом внутри (~134 МБ), arm64, Android 9+.
 
 **Статус:** этапы 0–6 готовы (рантайм, WebView, авторизация, выбор папки,
 уведомления о запросах прав, обновления с откатом). Проверено на реальном
