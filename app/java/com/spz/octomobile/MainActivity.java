@@ -824,7 +824,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             return null;
         }
         String json = I18nPatch.json(this);
-        if (json == null) {
+        // Принудительные переопределения (MCP/LSP): работают даже если основного патча нет.
+        String overrides = I18nPatch.overrides(this);
+        if (json == null && overrides == null) {
             return null;
         }
         String url = uri.toString();
@@ -838,7 +840,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 Log.w(TAG, "i18n: оригинал недоступен, отдаём как есть: " + path);
                 return null;
             }
-            js = I18nPatch.apply(original, json);
+            js = I18nPatch.apply(original, json, overrides);
             if (js == null) {
                 // Feature-чанк локали: плоский словарь своего namespace, патч не нужен —
                 // запоминаем и больше не трогаем, WebView загрузит ресурс сам.
