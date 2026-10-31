@@ -210,6 +210,17 @@ public class WebBridge {
         Notify.message(activity, id, title, body);
     }
 
+    /** Полный выход из приложения: остановить сервер и выгрузить процесс (кнопка «Выйти»). */
+    @JavascriptInterface
+    public void quitApp() {
+        if (!trusted()) return;
+        activity.runOnUiThread(() -> {
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).quitApp();
+            }
+        });
+    }
+
     /** Видно ли приложение пользователю прямо сейчас (Activity на переднем плане). */
     @JavascriptInterface
     public boolean isForeground() {

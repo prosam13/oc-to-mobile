@@ -186,6 +186,19 @@
     background: rgba(13, 17, 23, .92); border-top: 1px solid var(--line);
   }
   .scan .bar span { font-size: 13px; color: var(--muted); }
+
+  /* ── выход из приложения ───────────────────────────────────────────────── */
+  .quit { display: grid; gap: 8px; margin-top: 4px; }
+  .quit button {
+    width: 100%; padding: 13px 16px; font-size: 14px;
+    background: transparent; color: var(--err);
+    border: 1px solid #4a2027; border-radius: 12px;
+  }
+  .quit button:active { background: rgba(248, 81, 73, .1); }
+  .quit button.armed {
+    background: rgba(248, 81, 73, .14); border-color: var(--err); color: #fff;
+  }
+  .quit p { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -235,6 +248,11 @@
     </div>
 
     <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="quit">
+    <button id="quit">Выйти из приложения</button>
+    <p>Остановит сервер и выгрузит приложение из памяти.</p>
   </div>
 </div>
 
@@ -520,6 +538,36 @@
 
   document.getElementById('scan').onclick = startScan;
   document.getElementById('scanClose').onclick = stopScan;
+
+  /* ── полный выход ──────────────────────────────────────────────────────────
+     Первый тап только «взводит» кнопку: выход необратим (сервер выключается,
+     процесс выгружается), поэтому второй тап подтверждает. Через 4 с без
+     подтверждения кнопка возвращается в исходное состояние. */
+  var quitBtn = document.getElementById('quit');
+  var quitArmed = false;
+  var quitTimer = 0;
+
+  function disarmQuit() {
+    quitArmed = false;
+    quitBtn.classList.remove('armed');
+    quitBtn.textContent = 'Выйти из приложения';
+  }
+
+  quitBtn.onclick = function () {
+    if (!quitArmed) {
+      quitArmed = true;
+      quitBtn.classList.add('armed');
+      quitBtn.textContent = 'Точно выйти? Нажмите ещё раз';
+      quitTimer = setTimeout(disarmQuit, 4000);
+      return;
+    }
+    clearTimeout(quitTimer);
+    quitBtn.disabled = true;
+    quitBtn.textContent = 'Выключаю…';
+    log('quit: пользователь вышел из приложения');
+    stopScan();
+    call('quitApp');
+  };
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') stopScan();

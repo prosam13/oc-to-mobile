@@ -1149,6 +1149,33 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         super.onBackPressed();
     }
 
+    /**
+     * Кнопка «Выйти» на стартовом экране: полностью выгружает приложение из памяти.
+     *
+     * Просто {@code finish()} тут не годится — сервер живёт в foreground-сервисе и
+     * продолжает работать после закрытия Activity (это нужно, чтобы агент доделал
+     * задачу). Поэтому сначала гасим RuntimeService (он останавливает opencode и
+     * убирает постоянное уведомление), затем убираем задачу из «недавних» и
+     * добиваем свой процесс: иначе WebView и статика сервиса остаются в памяти.
+     */
+    public void quitApp() {
+        Log.i(TAG, "quit: остановка сервера и выход");
+        try {
+            RuntimeService.stop(this);
+        } catch (Exception e) {
+            Log.w(TAG, "quit: не удалось остановить сервис: " + e);
+        }
+        if (web != null) {
+            web.loadUrl("about:blank");
+        }
+        finishAndRemoveTask();
+        if (web != null) {
+            web.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 500);
+        } else {
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
+    }
+
     @Override
     protected void onDestroy() {
         RuntimeBus.get().remove(this);
