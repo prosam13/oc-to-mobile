@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Launcher-иконки OC to mobile: масштабирование готового PNG под все плотности.
 
-Источник — image_edited.png в корне репозитория. Иконка используется «как есть»:
-никаких adaptive-слоёв, фонов и перерисовки, только ресайз.
+Источник — картинка, путь к которой передан аргументом, либо image_edited.png
+в корне репозитория. Иконка используется «как есть»: никаких adaptive-слоёв,
+фонов и перерисовки, только ресайз.
 
-Запуск: python tools/make_icons.py
+Запуск: python tools/make_icons.py [путь-к-картинке]
 """
 
 import os
+import sys
 
 from PIL import Image
 
@@ -25,7 +27,10 @@ SIZES = {
 
 
 def main() -> None:
-    src = Image.open(SOURCE).convert("RGBA")
+    source = sys.argv[1] if len(sys.argv) > 1 else SOURCE
+    if not os.path.isfile(source):
+        raise SystemExit(f"не найдена картинка: {source}")
+    src = Image.open(source).convert("RGBA")
     for folder, size in SIZES.items():
         out_dir = os.path.join(RES, folder)
         os.makedirs(out_dir, exist_ok=True)
