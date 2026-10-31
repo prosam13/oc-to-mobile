@@ -1,15 +1,15 @@
-# Исходники приложения
+# App sources
 
-Здесь лежит всё, из чего собирается APK. Сборка описана в `../tools/README.md`.
+What lives where in `app/`.
 
-| Путь | Что там |
+| Path | Contents |
 |---|---|
-| `AndroidManifest.xml` | Манифест: разрешения, активити, foreground-сервис с сервером opencode. |
-| `java/com/spz/octomobile/` | Java-код приложения: главная активити и WebView, мост между страницей и Android, уведомления, профили серверов, запуск и остановка сервера. |
-| `java/com/spz/octomobile/runtime/` | Всё, что связано с окружением opencode: распаковка и проверка рантайма, запуск процесса сервера, поиск свободного порта, подписка на события, работа с файлами и архивами. |
-| `java/com/spz/octomobile/ui/` | Экран выбора рабочей папки. |
-| `assets/servers.html` | Стартовый экран: локальный сервер, подключение к компьютеру, QR-код и ссылка. |
-| `assets/autoconnect.js`, `projectpick.js`, `projects_seed.js` | Скрипты, которые приложение выполняет в веб-интерфейсе opencode. |
-| `assets/notifyshim.js` | Показывает системные уведомления от веб-интерфейса. |
-| `assets/i18n_ru_patch.json`, `i18n_ru_override.json` | Правки русского перевода. Второй файл переопределяет уже существующие строки. |
-| `res/` | Ресурсы: иконки всех плотностей, разметка, строки, стили. |
+| `AndroidManifest.xml` | Activities, foreground service, notification permission receiver |
+| `java/com/spz/octomobile/` | WebView host, JS bridge (`OCMobile`), notifications, server profiles, i18n patches |
+| `java/com/spz/octomobile/runtime/` | Runtime unpacking, server process, port allocation, event stream, updates |
+| `java/com/spz/octomobile/ui/` | Folder picker |
+| `assets/servers.html` | Start screen: server profiles, connecting, QR scan |
+| `assets/autoconnect.js`, `projectpick.js`, `projects_seed.js` | Injected into the opencode web UI |
+| `assets/notifyshim.js` | Web Notification API → Android notifications |
+| `assets/i18n_ru_patch.json`, `i18n_ru_override.json` | Russian translation patch and forced overrides |
+| `res/` | Layouts, icons, strings, styles |
