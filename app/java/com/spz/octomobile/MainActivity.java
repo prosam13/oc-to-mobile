@@ -83,6 +83,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         progress = findViewById(R.id.progress);
         status = findViewById(R.id.status);
 
+        // Пересоздание Activity (память, смена темы и т.п.) не должно терять место,
+        // где был пользователь: запоминаем страницу до configureWebView().
+        if (savedInstanceState != null) {
+            restoreUrl = savedInstanceState.getString(STATE_LAST_URL);
+            Log.i(TAG, "пересоздание Activity, последняя страница: " + restoreUrl);
+        }
+
         configureWebView();
         handleIntent(getIntent());
 
@@ -111,6 +118,14 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        // Какую страницу показывали — чтобы после пересоздания Activity вернуться туда,
+        // а не выбрасывать пользователя на экран выбора сервера.
+        out.putString(STATE_LAST_URL, lastLoadedUrl != null ? lastLoadedUrl : SERVERS_URL);
+    }
+
+    @Override
     protected void onPause() {
         foreground = false;
         unregisterClosedReceiver();
@@ -132,6 +147,18 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     /** Последний URL, который мы сами грузили: getUrl() бывает null во время навигации. */
     private volatile String lastLoadedUrl;
+
+    /** Ключ savedInstanceState: какую страницу показывали перед пересозданием Activity. */
+    private static final String STATE_LAST_URL = "ocm.lastUrl";
+
+    /** URL, который нужно восстановить после пересоздания Activity (null — холодный старт). */
+    private String restoreUrl;
+
+    /** Мы загрузили восстановленную страницу и ждём результата: при ошибке покажем экран серверов. */
+    private boolean restoringPage;
+
+    /** Страница, которую надо вернуть после того, как поднимется рантайм. */
+    private String pendingRestore;
 
     /** Текущий URL WebView — для origin-гейта в WebBridge (проверка «свой ли» хост). */
     public String currentUrl() {
@@ -594,6 +621,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return;
                 }
                 Log.i(TAG, "page finished: " + url);
+                restoringPage = false;
                 autoconnect(url);
                 // Выбор папки — только для локального сервера: у удалённого пути чужие,
                 // наш FolderPicker показывает файлы телефона и подставил бы неверный путь.
@@ -614,12 +642,42 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
                     showStatus("Ошибка загрузки: " + error.getDescription());
+                    // Восстановленная страница не открылась (сервер ещё не поднялся) —
+                    // показываем экран серверов, чтобы пользователь не остался с ошибкой.
+                    if (restoringPage && !serversScreen) {
+                        restoringPage = false;
+                        Log.i(TAG, "восстановление не удалось, показываю экран серверов");
+                        showServers();
+                    }
                 }
             }
         });
 
-        // При запуске пользователь сам решает, с чем работать: этот телефон
-        // или компьютер в сети. Автовыбор последнего профиля был лишним.
+        // При холодном запуске пользователь сам решает, с чем работать: этот телефон
+        // или компьютер в сети. Но если Activity просто пересоздалась (мало памяти,
+        // смена темы/шрифта/языка), возвращаем ту страницу, где он был — иначе экран
+        // серверов «проскальзывает» посреди работы.
+        String restore = restoreUrl;
+        boolean canRestore = restore != null && !restore.isEmpty()
+                && !restore.startsWith(SERVERS_URL)
+                && (RuntimeBus.get().state() == RuntimeBus.State.READY || !serverPassword().isEmpty());
+        restoreUrl = null;
+        if (canRestore) {
+            if (RuntimeBus.get().state() == RuntimeBus.State.READY) {
+                Log.i(TAG, "восстановление страницы: " + restore);
+                serversScreen = false;
+                serverPageLoaded = false;
+                restoringPage = true;
+                lastLoadedUrl = restore;
+                web.loadUrl(restore);
+                return;
+            }
+            // Рантайм ещё поднимается (процесс убили в фоне). Сразу грузить страницу
+            // сервера бессмысленно — получим ERR_CONNECTION_REFUSED. Запоминаем адрес
+            // и вернёмся на него из onRuntimeState(), когда сервер ответит READY.
+            pendingRestore = restore;
+            Log.i(TAG, "восстановление после старта рантайма: " + restore);
+        }
         serversScreen = true;
         lastLoadedUrl = SERVERS_URL;
         web.loadUrl(SERVERS_URL);
@@ -983,6 +1041,13 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                         // никаких промежуточных экранов.
                         wantServer = false;
                         loadServer(url);
+                    } else if (pendingRestore != null) {
+                        // Activity пересоздалась, когда рантайм ещё поднимался: возвращаем
+                        // пользователя на ту страницу, где он был, а не на экран серверов.
+                        String back = pendingRestore;
+                        pendingRestore = null;
+                        Log.i(TAG, "восстановление страницы после READY: " + back);
+                        loadServer(back);
                     } else if (serversScreen) {
                         evaluateServersState();
                     }
