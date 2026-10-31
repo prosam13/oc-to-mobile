@@ -19,7 +19,7 @@ APK со всем рантаймом внутри — не нужны Termux, П
 
 ## Установка
 
-Скачайте APK из [Releases](../../releases/latest).
+Скачайте APK из [Releases](https://github.com/prosam13-ui/opencode_android/releases/latest).
 
 | | |
 |---|---|
