@@ -37,8 +37,10 @@ public final class AppUpdater {
     private static final String STAGED_BACKUP = ".staged-backup";
     private static final String MANIFEST = "manifest.json";
     private static final String VERSION_MARKER = "update-version";
-    private static final int CONNECT_TIMEOUT_MS = 5000;
-    private static final int READ_TIMEOUT_MS = 15000;
+    private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final int READ_TIMEOUT_MS = 60000;
+    /** Максимум ручных редиректов при скачивании. */
+    private static final int MAX_REDIRECTS = 3;
 
     public interface Progress {
         void onProgress(String stage, int percent);
@@ -194,25 +196,18 @@ public final class AppUpdater {
                 if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
                     throw new IOException("не создаётся " + parent);
                 }
-                Log.i(TAG, "update: скачиваю " + e.path + " (" + e.size + " байт) из " + e.url);
-                byte[] data = httpGet(e.url, e.size < 0 ? 512 * 1024 * 1024 : e.size + (1024 * 1024));
-                if (e.size >= 0 && data.length != e.size) {
-                    Log.w(TAG, "update: несовпадение size для " + e.path
-                            + ": ожидалось " + e.size + ", получено " + data.length);
+                if (e.sha256 == null || e.sha256.isEmpty()) {
+                    Log.w(TAG, "update: в манифесте нет sha256 для " + e.path
+                            + " — обновление отклонено");
                     return false;
                 }
-                String got = sha256Hex(data);
-                if (e.sha256 != null && !e.sha256.isEmpty() && !e.sha256.equalsIgnoreCase(got)) {
+                Log.i(TAG, "update: скачиваю " + e.path + " (" + e.size + " байт) из " + e.url);
+                // потоково в файл: digest считается по ходу записи, size проверяется внутри
+                String got = downloadToFile(e.url, dest, e.size);
+                if (!e.sha256.equalsIgnoreCase(got)) {
                     Log.w(TAG, "update: несовпадение sha256 для " + e.path
                             + ": ожидалось " + e.sha256.toLowerCase() + ", получено " + got);
                     return false;
-                }
-                FileOutputStream out = new FileOutputStream(dest, false);
-                try {
-                    out.write(data);
-                    out.flush();
-                } finally {
-                    SessionStore.close(out);
                 }
             }
             // манифест кладём рядом с файлами: apply() читает его из .staged
@@ -374,16 +369,53 @@ public final class AppUpdater {
         return Json.render(root);
     }
 
-    private static byte[] httpGet(String urlStr, long maxBytes) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
+    /** Открывает GET-соединение только по https, редиректы выключены. */
+    private static HttpURLConnection connect(String urlStr) throws IOException {
+        URL url = new URL(urlStr);
+        String proto = url.getProtocol();
+        if (!"https".equalsIgnoreCase(proto)) {
+            throw new IOException("разрешены только https-URL обновления, получено " + proto);
+        }
+        HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setConnectTimeout(CONNECT_TIMEOUT_MS);
         c.setReadTimeout(READ_TIMEOUT_MS);
         c.setRequestMethod("GET");
-        int code = c.getResponseCode();
-        if (code < 200 || code >= 300) {
-            c.disconnect();
-            throw new IOException("HTTP " + code);
+        // редиректы обрабатываем вручную — HttpURLConnection по умолчанию может
+        // тихо уйти с https на http и в приватную схему
+        c.setInstanceFollowRedirects(false);
+        return c;
+    }
+
+    /** GET с ручными редиректами (301/302/303/307/308, не более 3), каждый URL — тоже https. */
+    private static HttpURLConnection httpGetResolved(String urlStr) throws IOException {
+        String current = urlStr;
+        for (int i = 0; i <= MAX_REDIRECTS; i++) {
+            HttpURLConnection c = connect(current);
+            int code = c.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new IOException("редирект без Location (HTTP " + code + ")");
+                }
+                if (i == MAX_REDIRECTS) {
+                    throw new IOException("слишком много редиректов (> " + MAX_REDIRECTS + ")");
+                }
+                current = new URL(new URL(current), loc).toString();
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                c.disconnect();
+                throw new IOException("HTTP " + code);
+            }
+            return c;
         }
+        throw new IOException("слишком много редиректов (> " + MAX_REDIRECTS + ")");
+    }
+
+    /** GET небольшого ответа в память (манифест, до maxBytes). */
+    private static byte[] httpGet(String urlStr, long maxBytes) throws IOException {
+        HttpURLConnection c = httpGetResolved(urlStr);
         InputStream in = c.getInputStream();
         java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
         try {
@@ -404,21 +436,14 @@ public final class AppUpdater {
         return buf.toByteArray();
     }
 
-    /** Для больших файлов: качает сразу в файл, проверяет size и sha256. */
-    @SuppressWarnings("unused")
+    /** Для больших файлов: качает сразу в файл, проверяет size, считает sha256 по ходу записи. */
     private static String downloadToFile(String urlStr, File dest, long expectedSize) throws Throwable {
-        HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
-        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        c.setReadTimeout(READ_TIMEOUT_MS);
-        c.setRequestMethod("GET");
-        int code = c.getResponseCode();
-        if (code < 200 || code >= 300) {
-            c.disconnect();
-            throw new IOException("HTTP " + code);
-        }
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        FileOutputStream out = new FileOutputStream(dest, false);
+        HttpURLConnection c = httpGetResolved(urlStr);
+        FileOutputStream out = null;
+        boolean ok = false;
         try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            out = new FileOutputStream(dest, false);
             InputStream in = c.getInputStream();
             byte[] chunk = new byte[16384];
             int n;
@@ -432,18 +457,15 @@ public final class AppUpdater {
                 Log.w(TAG, "update: несовпадение size: ожидалось " + expectedSize + ", получено " + total);
                 throw new IOException("size mismatch");
             }
+            ok = true;
+            return hex(digest.digest());
         } finally {
             SessionStore.close(out);
             c.disconnect();
-        }
-        return hex(digest.digest());
-    }
-
-    private static String sha256Hex(byte[] data) {
-        try {
-            return hex(MessageDigest.getInstance("SHA-256").digest(data));
-        } catch (Exception e) {
-            return "";
+            if (!ok) {
+                // недокачанный/непроверенный файл на диске не оставляем
+                dest.delete();
+            }
         }
     }
 

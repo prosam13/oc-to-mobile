@@ -7,7 +7,8 @@ import java.util.Map;
 
 /**
  * Минимальный JSON-парсер (без зависимостей): объекты → {@link LinkedHashMap},
- * массивы → {@link ArrayList}, числа → {@link Double}, плюс String/Boolean/null.
+ * массивы → {@link ArrayList}, целые числа → {@link Long}, дробные → {@link Double},
+ * плюс String/Boolean/null.
  * Нужен для разбора SSE-событий и ответов API.
  */
 public final class Json {
@@ -237,7 +238,7 @@ public final class Json {
         return sb.toString();
     }
 
-    private Double number() {
+    private Object number() {
         int start = pos;
         while (pos < src.length() && "+-0123456789.eE".indexOf(src.charAt(pos)) >= 0) {
             pos++;
@@ -246,8 +247,14 @@ public final class Json {
             pos++; // неизвестный символ — пропускаем, чтобы не зациклиться
             return null;
         }
+        String s = src.substring(start, pos);
         try {
-            return Double.valueOf(src.substring(start, pos));
+            // целые без точки/экспоненты — Long (Double теряет точность выше 2^53,
+            // это важно для versionCode, timestamp и размеров)
+            if (s.indexOf('.') < 0 && s.indexOf('e') < 0 && s.indexOf('E') < 0) {
+                return Long.valueOf(s);
+            }
+            return Double.valueOf(s);
         } catch (NumberFormatException e) {
             return null;
         }

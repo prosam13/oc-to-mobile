@@ -112,7 +112,9 @@ public final class EventStream {
         HttpURLConnection c = (HttpURLConnection) new URL(baseUrl + "/api/event").openConnection();
         connection = c;
         c.setConnectTimeout(5_000);
-        c.setReadTimeout(0); // поток бесконечный: таймаут чтения отключён
+        // Поток бесконечный, но сервер шлёт heartbeat-комментарии; ограничиваем чтение,
+        // чтобы зависшее соединение (мёртвый TCP без FIN) не держало поток вечно.
+        c.setReadTimeout(45_000);
         c.setRequestProperty("Accept", "text/event-stream");
         c.setRequestProperty("Cache-Control", "no-cache");
         c.setRequestProperty("Authorization", "Basic " + HttpProbe.basic(user, password));

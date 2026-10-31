@@ -22,6 +22,8 @@ import com.spz.octomobile.runtime.ServerProcess;
 import com.spz.octomobile.runtime.SessionStore;
 
 import java.io.File;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Foreground-сервис, который держит рантайм: установка, shell, серверный процесс.
@@ -44,7 +46,11 @@ public class RuntimeService extends Service {
     private static final int SHELL_SELFTEST_TIMEOUT_MS = 20000;
     private static final int MAX_FAST_FAILURES = 3;
 
-    private volatile boolean bootstrapping = false;
+    // Статические флаги: пересоздание Activity заново стартует сервис, но это тот же
+    // процесс Android — состояние bootstrap'а должно переживать пересоздание экземпляра.
+    private static volatile boolean bootstrapping = false;
+    private static volatile CountDownLatch bootstrapDone = null;
+    private static volatile boolean runtimeUp = false;
     private static volatile boolean restarting = false;
     private volatile boolean appliedThisRun = false;
     private Thread worker;
@@ -61,7 +67,9 @@ public class RuntimeService extends Service {
     }
 
     public static void stop(Context context) {
-        context.startService(new Intent(context, RuntimeService.class).setAction(ACTION_STOP));
+        // На API 26+ startService() из фона бросает IllegalStateException; остановка
+        // сервиса не требует запуска — прямо вызываем stopService().
+        context.stopService(new Intent(context, RuntimeService.class));
     }
 
     /** Перезапуск «с нуля»: гасим сервис и поднимаем заново, чтобы не осталось старого состояния. */
@@ -93,16 +101,40 @@ public class RuntimeService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_SERVER)) {
             prefs().edit().putString(AppConfig.PREF_DEV_SERVER, intent.getStringExtra(EXTRA_SERVER)).apply();
         }
-        if (!bootstrapping) {
-            bootstrapping = true;
-            worker = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    bootstrap();
-                }
-            }, "ocm-bootstrap");
-            worker.start();
+        // Повторный ACTION_START (пересоздание Activity, смена темы/шрифта) не должен
+        // перезапускать bootstrap заново: ждём, если предыдущий ещё идёт, и выходим,
+        // если рантайм уже поднят и процесс жив.
+        CountDownLatch pending = bootstrapDone;
+        if (pending != null && bootstrapping) {
+            try {
+                // Готовность рантайма обычно укладывается в READY_TIMEOUT_MS; даём запас.
+                pending.await(AppConfig.READY_TIMEOUT_MS + 60_000L, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
+        if (bootstrapping) {
+            Log.w(TAG, "bootstrap уже идёт (висит дольше ожидаемого), повторный старт пропущен");
+            return START_STICKY;
+        }
+        if (server != null && server.isRunning()) {
+            Log.i(TAG, "сервер уже жив (pid=" + server.pid() + "), повторный старт пропущен");
+            return START_STICKY;
+        }
+        synchronized (RuntimeService.class) {
+            if (bootstrapping || (server != null && server.isRunning())) {
+                return START_STICKY;
+            }
+            bootstrapping = true;
+            bootstrapDone = new CountDownLatch(1);
+        }
+        worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                bootstrap();
+            }
+        }, "ocm-bootstrap");
+        worker.start();
         return START_STICKY;
     }
 
@@ -177,15 +209,21 @@ public class RuntimeService extends Service {
             SessionStore sessions = new SessionStore(paths);
             String password = sessions.password();
             // После force-stop дочерний opencode остаётся жив и держит порт: адрес менялся
-            // на каждом старте. Убиваем своих осиротевших, чтобы сохранить стабильный URL.
-            int orphans = ProcessUtil.killMatching("/com.spz.octomobile/");
-            if (orphans > 0) {
-                Log.i(TAG, "осиротевших серверов убито: " + orphans);
-                try {
-                    Thread.sleep(400);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
+            // на каждом старте. Убиваем своих осиротевших ТОЛЬКО если наш предыдущий
+            // сервер точно не жив: пересоздание Activity попадает сюда уже после проверки
+            // в onStartCommand, но страхуемся, чтобы не убить работающий сервер.
+            if (server == null || !server.isRunning()) {
+                int orphans = ProcessUtil.killMatching("/com.spz.octomobile/");
+                if (orphans > 0) {
+                    Log.i(TAG, "осиротевших серверов убито: " + orphans);
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
                 }
+            } else {
+                Log.i(TAG, "живой сервер уже запущен, осиротевших не трогаю");
             }
             server = new ServerProcess(paths, new ServerProcess.LogListener() {
                 @Override
@@ -233,6 +271,7 @@ public class RuntimeService extends Service {
             startEventStream("http://127.0.0.1:" + port, password);
             loadServerProjects("http://127.0.0.1:" + port, password);
             bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
+            runtimeUp = true;
             maybeCheckUpdates(paths, false);
             updateNotification(getString(R.string.notif_ready));
             Log.i(TAG, "runtime ready: " + url + (selfTest.ok ? "" : " (shell без proot)"));
@@ -240,7 +279,12 @@ public class RuntimeService extends Service {
             Log.e(TAG, "bootstrap failed", t);
             fail(bus, t.getClass().getSimpleName() + ": " + t.getMessage());
         } finally {
+            runtimeUp = runtimeUp && server != null && server.isRunning();
             bootstrapping = false;
+            CountDownLatch l = bootstrapDone;
+            if (l != null) {
+                l.countDown();
+            }
         }
     }
 
@@ -443,7 +487,8 @@ public class RuntimeService extends Service {
     private Notification buildNotification(String text) {
         Intent open = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
@@ -458,6 +503,13 @@ public class RuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        // Прерываем worker: без этого bootstrap может продолжаться после смерти сервиса
+        // (например, висеть на ожидании READY о павшего сервера).
+        Thread w = worker;
+        worker = null;
+        if (w != null) {
+            w.interrupt();
+        }
         EventStream es = events;
         events = null;
         if (es != null) {
@@ -466,6 +518,17 @@ public class RuntimeService extends Service {
         if (server != null) {
             server.stop();
             server = null;
+        }
+        // Сброс статического состояния bootstrap'а: сервис может подняться заново
+        // (restart() или системный перезапуск), и статистика не должна врать.
+        runtimeUp = false;
+        synchronized (RuntimeService.class) {
+            bootstrapping = false;
+            CountDownLatch l = bootstrapDone;
+            if (l != null) {
+                l.countDown();
+                bootstrapDone = null;
+            }
         }
         if (!restarting) {
             RuntimeBus.get().publish(RuntimeBus.State.FAILED, "Сервис остановлен", null);

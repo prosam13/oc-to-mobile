@@ -74,12 +74,41 @@ public final class SessionStore {
             throw new IOException("не создаётся каталог " + dir);
         }
         String json = "{\"password\":\"" + password + "\",\"generated\":true}";
-        FileOutputStream out = new FileOutputStream(file, false);
+        // Пишем во временный файл и делаем атомарный rename: при падении между
+        // записью и переименованием существующий server.json не портится.
+        File tmp = new File(dir, file.getName() + ".tmp");
+        boolean done = false;
         try {
-            out.write(json.getBytes(UTF8));
-            out.flush();
+            FileOutputStream out = new FileOutputStream(tmp, false);
+            try {
+                out.write(json.getBytes(UTF8));
+                out.flush();
+                out.getFD().sync();
+            } finally {
+                close(out);
+            }
+            chmod600(tmp);
+            done = tmp.renameTo(file);
+            if (!done) {
+                // Fallback (в т.ч. когда target уже существует и plain rename не работает):
+                java.nio.file.Path from = tmp.toPath();
+                java.nio.file.Path to = file.toPath();
+                try {
+                    java.nio.file.Files.move(from, to,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    done = true;
+                } catch (IOException atomicFailed) {
+                    java.nio.file.Files.move(from, to,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    done = true;
+                }
+            }
         } finally {
-            close(out);
+            if (!done && tmp.exists()) {
+                // не оставляем мусор после неудачной записи
+                tmp.delete();
+            }
         }
         chmod600(file);
     }

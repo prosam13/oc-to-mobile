@@ -12,6 +12,7 @@ import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Гостевой shell агента: скрипт oc-shell, который заводит proot и отдаёт
@@ -176,11 +177,33 @@ public final class GuestShell {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(paths.home);
         pb.redirectErrorStream(true);
+        final Process[] holder = new Process[1];
+        final AtomicBoolean done = new AtomicBoolean(false);
         Process p = null;
         try {
             p = pb.start();
+            holder[0] = p;
             StringBuilder out = new StringBuilder();
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
+            // Сторож: если процесс не отдал маркер за timeout — убиваем его принудительно,
+            // иначе зависший readLine() никогда не вернётся (т.к. deadline проверяется
+            // только между строками, а сам readLine блокируется навсегда).
+            Thread watchdog = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Thread.sleep(timeoutMs);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (!done.get()) {
+                        Log.w(TAG, "проверка shell не уложилась в таймаут, процесс уничтожается");
+                        holder[0].destroyForcibly();
+                    }
+                }
+            }, "ocm-selftest-watch");
+            watchdog.setDaemon(true);
+            watchdog.start();
             long deadline = System.currentTimeMillis() + timeoutMs;
             String line;
             while (System.currentTimeMillis() < deadline && (line = reader.readLine()) != null) {
@@ -201,6 +224,7 @@ public final class GuestShell {
             Log.w(TAG, "проверка shell провалилась: " + e);
             return new SelfTest(false, String.valueOf(e));
         } finally {
+            done.set(true);
             if (p != null) {
                 try {
                     p.getInputStream().close();

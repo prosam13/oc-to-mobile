@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import com.spz.octomobile.runtime.HttpProbe;
 import com.spz.octomobile.runtime.Paths;
 import com.spz.octomobile.runtime.SessionStore;
@@ -51,11 +54,16 @@ public class PermissionReceiver extends BroadcastReceiver {
                 ? storedBase
                 : (port > 0 ? "http://127.0.0.1:" + port : "");
 
-        // Пароль активного подключения: RuntimeService сохраняет его и в dev-режиме,
-        // и при локальном запуске сервера (PREF_SERVER_PASS). SessionStore — fallback
-        // (свой сгенерированный токен, валиден только для локального сервера).
-        String stored = prefs.getString(AppConfig.PREF_SERVER_PASS, "");
-        final String password = (stored != null && !stored.isEmpty()) ? stored : readSessionPassword(app);
+        // Пароль берём строго по адресату: пароль локального рантайма (PREF_SERVER_PASS /
+        // SessionStore) валиден ТОЛЬКО для локального сервера. Для внешнего base — пароль
+        // соответствующего профиля из ServerStore; нет профиля — не отправляем ничего.
+        final String password;
+        if (isLocalBase(base)) {
+            String stored = prefs.getString(AppConfig.PREF_SERVER_PASS, "");
+            password = (stored != null && !stored.isEmpty()) ? stored : readSessionPassword(app);
+        } else {
+            password = profilePasswordFor(app, base);
+        }
 
         if (base.isEmpty() || password.isEmpty()) {
             Log.w(TAG, "решение '" + decision + "' не отправлено: база="
@@ -74,6 +82,31 @@ public class PermissionReceiver extends BroadcastReceiver {
                         + " session=" + sessionId + " -> HTTP " + code);
             }
         }, "ocm-perm-reply").start();
+    }
+
+    /** Локальные адреса, на которые валиден пароль рантайма (PREF_SERVER_PASS / SessionStore). */
+    private static boolean isLocalBase(String base) {
+        String host = android.net.Uri.parse(base == null ? "" : base).getHost();
+        return "127.0.0.1".equals(host) || "localhost".equals(host);
+    }
+
+    /** Пароль внешнего профиля, чей URL совпадает с base (без хвостов('/')). */
+    private static String profilePasswordFor(Context app, String base) {
+        try {
+            JSONArray profiles = ServerStore.list(app);
+            String clean = ServerStore.stripSlash(base);
+            for (int i = 0; i < profiles.length(); i++) {
+                JSONObject p = profiles.optJSONObject(i);
+                if (p == null || p.optBoolean("local", false)) continue;
+                if (clean.equals(ServerStore.stripSlash(p.optString("url", "")))) {
+                    return p.optString("password", "");
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "поиск профиля по базе: " + e);
+        }
+        Log.w(TAG, "для внешнего адреса нет профиля с паролем: " + ServerStore.hostOf(base));
+        return "";
     }
 
     /** Резервный источник пароля — SessionStore (только для локального сервера). */

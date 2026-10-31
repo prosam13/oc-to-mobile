@@ -13,6 +13,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Запуск и остановка самого сервера opencode.
@@ -285,7 +286,15 @@ public final class ServerProcess {
                 @Override
                 public void run() {
                     try {
-                        dying.waitFor();
+                        // Ограниченное ожидание: поток-официант не должен висеть вечно,
+                        // если процесс игнорирует SIGTERM/SIGQUIT.
+                        if (!dying.waitFor(3, TimeUnit.SECONDS)) {
+                            try {
+                                dying.destroyForcibly();
+                            } catch (Throwable ignored) {
+                                // нечего форсировать
+                            }
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }

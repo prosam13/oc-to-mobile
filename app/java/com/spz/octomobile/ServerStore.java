@@ -67,9 +67,29 @@ public final class ServerStore {
         return out;
     }
 
-    /** Сериализованный список для JS (без служебных полей). */
+    /** Сериализованный список для JS (пароль не отдаём — UI передаёт его явно при connect/probe). */
     public static String listJson(Context ctx) {
-        return list(ctx).toString();
+        JSONArray src = list(ctx);
+        JSONArray out = new JSONArray();
+        try {
+            for (int i = 0; i < src.length(); i++) {
+                JSONObject o = src.optJSONObject(i);
+                if (o == null) continue;
+                JSONObject safe = new JSONObject();
+                java.util.Iterator<String> keys = o.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    if ("password".equalsIgnoreCase(k)) continue; // наружу не отдаём
+                    Object v = o.opt(k);
+                    safe.put(k, v == null ? JSONObject.NULL : v);
+                }
+                out.put(safe);
+            }
+        } catch (org.json.JSONException e) {
+            Log.w(TAG, "listJson: " + e);
+            return "[]";
+        }
+        return out.toString();
     }
 
     /**
@@ -78,7 +98,7 @@ public final class ServerStore {
      *
      * @return true, если запись прошла
      */
-    public static boolean save(Context ctx, String json) {
+    public static synchronized boolean save(Context ctx, String json) {
         try {
             JSONArray in = new JSONArray(json == null ? "[]" : json);
             JSONArray out = new JSONArray();
@@ -106,7 +126,7 @@ public final class ServerStore {
     }
 
     /** Добавляет/обновляет один профиль и возвращает его id. */
-    public static String upsert(Context ctx, String url, String password, String name) {
+    public static synchronized String upsert(Context ctx, String url, String password, String name) {
         String clean = stripSlash(url == null ? "" : url.trim());
         if (clean.isEmpty()) return "";
         String id = idFor(clean);
@@ -136,7 +156,7 @@ public final class ServerStore {
     }
 
     /** Удаляет внешний профиль. Если он был активным — активным становится локальный. */
-    public static boolean remove(Context ctx, String id) {
+    public static synchronized boolean remove(Context ctx, String id) {
         if (id == null || id.isEmpty() || LOCAL_ID.equals(id)) return false;
         try {
             JSONArray cur = list(ctx);
@@ -169,7 +189,7 @@ public final class ServerStore {
         return id;
     }
 
-    public static void setActive(Context ctx, String id) {
+    public static synchronized void setActive(Context ctx, String id) {
         String value = (id == null || id.isEmpty()) ? LOCAL_ID : id;
         prefs(ctx).edit()
                 .putString(AppConfig.PREF_ACTIVE_SERVER, value)

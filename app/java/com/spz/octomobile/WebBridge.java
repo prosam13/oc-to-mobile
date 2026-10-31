@@ -3,6 +3,7 @@ package com.spz.octomobile;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
@@ -14,17 +15,95 @@ public class WebBridge {
 
     private final Activity activity;
 
+    /** Хост экрана выбора серверов — страница отдаётся самим приложением (см. MainActivity.SERVERS_URL). */
+    private static final String SERVERS_HOST = "ocm.local";
+
+    /**
+     * Последний хост, прошедший проверку. Нужен на время перехода между страницами,
+     * когда WebView.getUrl() ещё/уже возвращает null: старые таймеры страницы не должны
+     * получать отказ, но и чужой хост сюда не попадёт.
+     */
+    private static volatile String lastTrustedHost = null;
+
     public WebBridge(Activity activity) {
         this.activity = activity;
     }
 
+    /** Текущий URL WebView: через актуальный аксессор MainActivity либо напрямую. */
+    private String currentUrl() {
+        try {
+            if (activity instanceof MainActivity) {
+                return ((MainActivity) activity).currentUrl();
+            }
+        } catch (Exception ignored) {
+            // ниже вернём null
+        }
+        return null;
+    }
+
+    /**
+     * Origin-гейт: JS-мост доступен только «своим» страницам (та же логика, что
+     * в MainActivity.isOurHost): локальный рантайм (127.0.0.1/localhost/10.0.2.2),
+     * экран выбора серверов (ocm.local) или активный внешний сервер.
+     * Чужая страница (произвольный сайт в WebView, перенаправление и т.п.) не может
+     * ни писать профили серверов, ни читать данные рантайма.
+     */
+    private boolean trusted() {
+        String url = currentUrl();
+        if (url == null) {
+            String last = lastTrustedHost;
+            if (last != null) {
+                return true;
+            }
+            Log.w(TAG, "JS-мост: URL недоступен, вызов запрещён");
+            return false;
+        }
+        String host;
+        try {
+            host = Uri.parse(url).getHost();
+        } catch (Exception e) {
+            Log.w(TAG, "JS-мост: не разобран URL " + url + ": " + e);
+            return false;
+        }
+        if (host == null) {
+            Log.w(TAG, "JS-мост: у страницы нет хоста (" + url + "), вызов запрещён");
+            return false;
+        }
+        if ("127.0.0.1".equals(host) || "localhost".equals(host) || "10.0.2.2".equals(host)) {
+            lastTrustedHost = host;
+            return true;
+        }
+        if (SERVERS_HOST.equalsIgnoreCase(host)) {
+            lastTrustedHost = host;
+            return true;
+        }
+        // Активный внешний сервер: его интерфейс тоже пользуется мостом
+        // (уведомления, экран серверов, перезапуск подключения).
+        Context ctx = activity.getApplicationContext();
+        String active = ServerStore.activeUrl(ctx);
+        if (active == null || active.isEmpty()) {
+            active = activity.getSharedPreferences(AppConfig.PREFS, Context.MODE_PRIVATE)
+                    .getString(AppConfig.PREF_SERVER_BASE, "");
+        }
+        if (active != null && !active.isEmpty()) {
+            String activeHost = Uri.parse(active).getHost();
+            if (activeHost != null && activeHost.equalsIgnoreCase(host)) {
+                lastTrustedHost = host;
+                return true;
+            }
+        }
+        Log.w(TAG, "JS-мост: вызов с чужого хоста '" + host + "' запрещён");
+        return false;
+    }
+
     @JavascriptInterface
     public String getVersion() {
-        return AppConfig.versionName(activity);
+        return trusted() ? AppConfig.versionName(activity) : "";
     }
 
     @JavascriptInterface
     public String getInfo() {
+        if (!trusted()) return "{}";
         RuntimeBus bus = RuntimeBus.get();
         StringBuilder sb = new StringBuilder("{");
         sb.append("\"appVersion\":\"").append(AppConfig.versionName(activity)).append("\",");
@@ -55,6 +134,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public boolean isOnboarded() {
+        if (!trusted()) return false;
         return activity.getSharedPreferences(AppConfig.PREFS, Context.MODE_PRIVATE)
                 .getBoolean(AppConfig.PREF_ONBOARDED, false);
     }
@@ -62,6 +142,7 @@ public class WebBridge {
     /** Онбординг пройден. Отдельного экрана онбординга больше нет. */
     @JavascriptInterface
     public void setOnboarded() {
+        if (!trusted()) return;
         activity.getSharedPreferences(AppConfig.PREFS, Context.MODE_PRIVATE)
                 .edit().putBoolean(AppConfig.PREF_ONBOARDED, true).apply();
     }
@@ -91,17 +172,20 @@ public class WebBridge {
 
     @JavascriptInterface
     public String getState() {
+        if (!trusted()) return "UNKNOWN";
         RuntimeBus bus = RuntimeBus.get();
         return bus.state().name();
     }
 
     @JavascriptInterface
     public void log(String message) {
+        if (!trusted()) return;
         Log.i(TAG, "[web] " + message);
     }
 
     @JavascriptInterface
     public void restartRuntime() {
+        if (!trusted()) return;
         activity.runOnUiThread(() -> {
             if (activity instanceof MainActivity) {
                 ((MainActivity) activity).startRuntimeRestart();
@@ -113,6 +197,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public String pickFolder() {
+        if (!trusted()) return "";
         // Асинхронно: результат придёт в window.ocmOnFolderPicked(path, canWrite).
         ((MainActivity) activity).pickFolder(null);
         return "";
@@ -121,23 +206,27 @@ public class WebBridge {
     /** Системное уведомление из веб-UI (см. assets/notifyshim.js). */
     @JavascriptInterface
     public void notifyMessage(String id, String title, String body) {
+        if (!trusted()) return;
         Notify.message(activity, id, title, body);
     }
 
     /** Видно ли приложение пользователю прямо сейчас (Activity на переднем плане). */
     @JavascriptInterface
     public boolean isForeground() {
+        if (!trusted()) return false;
         return ((MainActivity) activity).isForeground();
     }
 
     /** Notification#close() — снять уведомление. */
     @JavascriptInterface
     public void cancelMessage(String id) {
+        if (!trusted()) return;
         Notify.cancelMessage(activity, id);
     }
 
     @JavascriptInterface
     public void setServer(String url) {
+        if (!trusted()) return;
         Context ctx = activity.getApplicationContext();
         ctx.getSharedPreferences("ocm", Context.MODE_PRIVATE).edit()
                 .putString(AppConfig.PREF_DEV_SERVER, url == null ? "" : url).apply();
@@ -149,6 +238,7 @@ public class WebBridge {
     /** Список профилей: {"items":[…],"active":"id"}. */
     @JavascriptInterface
     public String servers() {
+        if (!trusted()) return "{\"items\":[],\"active\":\"\"}";
         Context ctx = activity.getApplicationContext();
         ServerStore.migrateLegacy(ctx);
         String active = ServerStore.activeId(ctx);
@@ -159,17 +249,20 @@ public class WebBridge {
     /** Сохраняет внешний сервер, возвращает id профиля (пустая строка — ошибка). */
     @JavascriptInterface
     public String saveServer(String url, String password, String name) {
+        if (!trusted()) return "";
         return ServerStore.upsert(activity.getApplicationContext(), url, password, name);
     }
 
     @JavascriptInterface
     public String removeServer(String id) {
+        if (!trusted()) return "false";
         return String.valueOf(ServerStore.remove(activity.getApplicationContext(), id));
     }
 
     /** Делает профиль активным и перезапускает подключение. */
     @JavascriptInterface
     public String activateServer(String id) {
+        if (!trusted()) return "false";
         Context ctx = activity.getApplicationContext();
         ServerStore.setActive(ctx, id);
         activity.runOnUiThread(() -> {
@@ -185,12 +278,14 @@ public class WebBridge {
     /** GET с явным паролем: {"status":N,"body":"…"}. Для проверки сервера и обмена pairing-кода. */
     @JavascriptInterface
     public String probeServer(String url, String password) {
+        if (!trusted()) return "{}";
         return com.spz.octomobile.runtime.HttpProbe.probeJson(url, password);
     }
 
     /** Показать экран выбора сервера (из онбординга). */
     @JavascriptInterface
     public void showServers() {
+        if (!trusted()) return;
         activity.runOnUiThread(() -> {
             if (activity instanceof MainActivity) {
                 ((MainActivity) activity).showServers();
@@ -204,6 +299,7 @@ public class WebBridge {
      */
     @JavascriptInterface
     public boolean notificationsEnabled() {
+        if (!trusted()) return false;
         android.app.NotificationManager nm =
                 (android.app.NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
         return nm != null && nm.areNotificationsEnabled();
@@ -212,6 +308,7 @@ public class WebBridge {
     /** Открывает системный экран уведомлений для нашего пакета. */
     @JavascriptInterface
     public void openNotificationSettings() {
+        if (!trusted()) return;
         activity.runOnUiThread(() -> {
             try {
                 Intent intent = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);

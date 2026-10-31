@@ -39,6 +39,20 @@ public final class RuntimeInstaller {
         return abi;
     }
 
+    /**
+     * Ожидаемая машина ELF для текущего ABI: arm64-v8a → aarch64, x86_64 → x86_64,
+     * armeabi-v7a → arm. Используется при копировании серверных бинарников и их проверке.
+     */
+    public String expectedMachine() {
+        if ("arm64-v8a".equals(abi)) {
+            return "aarch64";
+        }
+        if ("armeabi-v7a".equals(abi)) {
+            return "arm";
+        }
+        return "x86_64";
+    }
+
     public String lastError() {
         return lastError;
     }
@@ -156,11 +170,12 @@ public final class RuntimeInstaller {
 
             lastStage = "бинарник сервера";
             File server = new File(paths.runtime, "opencode");
-            ZipExtract.copyAsset(assets, asset("server/opencode"), server, "aarch64");
+            String machine = expectedMachine();
+            ZipExtract.copyAsset(assets, asset("server/opencode"), server, machine);
             ProcessUtil.executable(server);
             try {
                 ZipExtract.copyAsset(assets, asset("server/libopencode-crhandler.so"),
-                        new File(paths.runtime, "libopencode-crhandler.so"), "aarch64");
+                        new File(paths.runtime, "libopencode-crhandler.so"), machine);
             } catch (IOException e) {
                 lastError = "в payload нет libopencode-crhandler.so — сервер упадёт по SIGSYS (close_range): "
                         + e.getMessage();
@@ -168,12 +183,12 @@ public final class RuntimeInstaller {
             }
 
             lastStage = "проверка ELF";
-            if (!Elf.check(new File(paths.runtime, "proot"), "aarch64")) {
-                lastError = "proot не является aarch64-ELF";
+            if (!Elf.check(new File(paths.runtime, "proot"), machine)) {
+                lastError = "proot не является " + machine + "-ELF";
                 return lastError;
             }
-            if (!Elf.check(server, "aarch64")) {
-                lastError = "opencode не является aarch64-ELF";
+            if (!Elf.check(server, machine)) {
+                lastError = "opencode не является " + machine + "-ELF";
                 return lastError;
             }
 

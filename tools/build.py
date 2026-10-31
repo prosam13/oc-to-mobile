@@ -219,9 +219,17 @@ def staged_manifest(release: bool) -> str:
         return MANIFEST
     with open(MANIFEST, encoding="utf-8") as f:
         text = f.read()
-    stripped = text.replace('        android:debuggable="true"\n', "")
-    if stripped == text:
+    # Снимаем android:debuggable="true" из <application> независимо от
+    # отступа, порядка атрибутов и вида перевода строки.
+    stripped, n = re.subn(
+        r'\s+android:debuggable="true"(?=\s|/?>)',
+        "", text)
+    if n == 0:
         log("ВНИМАНИЕ: android:debuggable не найден в манифесте")
+    if 'android:debuggable="true"' in stripped:
+        raise RuntimeError(
+            "Ошибка staged-манифеста: android:debuggable=\"true\" остался "
+            "после снятия — release-сборка стала бы debuggable")
     out = os.path.join(BUILD_DIR, "AndroidManifest.xml")
     with open(out, "w", encoding="utf-8") as f:
         f.write(stripped)

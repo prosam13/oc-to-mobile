@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Android 13+: явное разрешение на показ уведомлений -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- QR-сканирование ссылки pairing: камера нужна только для экрана серверов -->
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -42,7 +44,14 @@
 
         <service
             android:name=".RuntimeService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <!-- Обоснование specialUse: foreground-сервис держит локальный
+                 сервер opencode (HTTP к агенту в LAN) -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local opencode server: keeps HTTP connection to the agent on LAN" />
+        </service>
 
         <receiver
             android:name=".PermissionReceiver"

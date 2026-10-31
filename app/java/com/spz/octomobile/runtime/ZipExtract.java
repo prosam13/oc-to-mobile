@@ -66,7 +66,7 @@ public final class ZipExtract {
                     continue;
                 }
                 File out = new File(targetDir, name);
-                if (!out.getCanonicalPath().startsWith(root)) {
+                if (isOutside(root, out)) {
                     throw new IOException("zip-slip: " + name);
                 }
                 Integer modeObj = modes.get(name);
@@ -91,6 +91,11 @@ public final class ZipExtract {
                     String linkTarget = readLinkTarget(zf, entry);
                     if (linkTarget == null || linkTarget.isEmpty()) {
                         Log.w(TAG, "пустая симлинк-цель у " + name);
+                        continue;
+                    }
+                    if (!safeLinkTarget(root, name, linkTarget)) {
+                        Log.w(TAG, "опасная симлинк-цель (абсолютная или вне каталога распаковки),"
+                                + " пропускаю: " + name + " -> " + linkTarget);
                         continue;
                     }
                     try {
@@ -121,6 +126,31 @@ public final class ZipExtract {
         // каталоги тоже должны быть доступны на исполнение
         applyMode(targetDir, 0755);
         return result;
+    }
+
+    /** true, если файл не внутри root (проверка zip-slip, канонические пути). */
+    private static boolean isOutside(String root, File f) {
+        try {
+            String p = f.getCanonicalPath();
+            // сам root разрешён; соседние каталоги вида root+"foobar" — нет
+            return !p.equals(root) && !p.startsWith(root + File.separator);
+        } catch (IOException e) {
+            // не удалось нормализовать путь — считаем опасным
+            return true;
+        }
+    }
+
+    /**
+     * true, если цель симлинка безопасна: относительная и после нормализации
+     * остаётся внутри каталога распаковки root.
+     */
+    private static boolean safeLinkTarget(String root, String linkName, String target) {
+        if (target.startsWith("/")) {
+            return false;
+        }
+        String base = linkName.contains("/") ? linkName.substring(0, linkName.lastIndexOf('/')) : "";
+        File resolved = new File(root, normalize(base, target));
+        return !isOutside(root, resolved);
     }
 
     private static boolean copyResolved(ZipFile zf, String name, String linkTarget, File out) {
@@ -315,6 +345,12 @@ public final class ZipExtract {
                     path = path.substring(2);
                 }
                 File link = new File(dir, path);
+                String root = dir.getAbsolutePath();
+                if (!safeLinkTarget(root, path, target)) {
+                    Log.w(TAG, "опасная цель в SYMLINKS.txt, пропускаю: " + path + " -> " + target);
+                    failed++;
+                    continue;
+                }
                 File parent = link.getParentFile();
                 if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
                     failed++;

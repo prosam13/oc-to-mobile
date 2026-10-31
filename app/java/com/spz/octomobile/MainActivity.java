@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.webkit.HttpAuthHandler;
@@ -123,6 +124,35 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     /** Приложение на переднем плане: уведомления из UI не нужны, пользователь и так смотрит. */
     public boolean isForeground() {
         return foreground;
+    }
+
+    /** Последний URL, который мы сами грузили: getUrl() бывает null во время навигации. */
+    private volatile String lastLoadedUrl;
+
+    /** Текущий URL WebView — для origin-гейта в WebBridge (проверка «свой ли» хост). */
+    public String currentUrl() {
+        WebView w = web;
+        // @JavascriptInterface вызывается из потока JavaBridge: методы WebView оттуда
+        // бросают RuntimeException, поэтому там отдаём lastLoadedUrl без обращения к WebView.
+        if (w != null && Looper.myLooper() == Looper.getMainLooper()) {
+            String u = null;
+            try {
+                u = w.getUrl();
+            } catch (Exception e) {
+                Log.w(TAG, "currentUrl: getUrl() " + e);
+            }
+            if (u == null || u.isEmpty()) {
+                try {
+                    u = w.getOriginalUrl();
+                } catch (Exception e) {
+                    Log.w(TAG, "currentUrl: getOriginalUrl() " + e);
+                }
+            }
+            if (u != null && !u.isEmpty()) {
+                return u;
+            }
+        }
+        return lastLoadedUrl;
     }
 
     /**
@@ -550,6 +580,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                if (url != null && !url.isEmpty()) {
+                    lastLoadedUrl = url;
+                }
                 if (url != null && url.startsWith(SERVERS_URL)) {
                     serversScreen = true;
                     Log.i(TAG, "экран серверов загружен");
@@ -584,6 +617,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         // При запуске пользователь сам решает, с чем работать: этот телефон
         // или компьютер в сети. Автовыбор последнего профиля был лишним.
         serversScreen = true;
+        lastLoadedUrl = SERVERS_URL;
         web.loadUrl(SERVERS_URL);
     }
 
@@ -873,6 +907,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         }
         serversScreen = false;
         serverPageLoaded = false;
+        lastLoadedUrl = url;
         web.loadUrl(url);
     }
 
@@ -890,6 +925,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         serversScreen = true;
         serverPageLoaded = false;
         Log.i(TAG, "экран серверов");
+        lastLoadedUrl = SERVERS_URL;
         web.loadUrl(SERVERS_URL);
     }
 
@@ -909,6 +945,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Подключаюсь к серверу…", null);
         if (!serversScreen) {
             serversScreen = true;
+            lastLoadedUrl = SERVERS_URL;
             web.loadUrl(SERVERS_URL);
         } else {
             evaluateServersState();
