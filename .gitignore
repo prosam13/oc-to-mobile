@@ -1,7 +1,5 @@
+# Сборка и локальные артефакты
 build/
-_signing/
-_work/
-.opencode-memory/
 *.apk
 *.aab
 *.dex
@@ -9,9 +7,14 @@ _work/
 *.log
 .gradle/
 local.properties
-# payload рантайма (~344 МБ) в git не хранится — собирается tools/fetch_runtime.py
+
+# Ключи подписи и рабочие каталоги
+_signing/
+_work/
+.opencode-memory/
+
+# Payload рантайма (~344 МБ) в git не хранится — собирается tools/fetch_runtime.py
 app/assets/runtime/
 
-# ????????? ??????? ??????? ??????
+# Временные скрипты разработки
 tools/_tmp_*.py
-build/
