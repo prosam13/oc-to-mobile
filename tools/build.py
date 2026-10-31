@@ -45,9 +45,14 @@ KS_PASS = "octomobile"        # dev-ключ; для релизов замени
 KS_DNAME = "CN=Octo Mobile, OU=Mobile, O=OctoMobile, C=RU"
 
 APP_ID = "com.spz.octomobile"
-# targetSdk 34: Play Protect не блокирует установку, только начиная с targetSdk,
-# который не ниже текущего API более чем на 2 версии (Android 16 = API 36).
-TARGET_SDK = 34
+# targetSdk 28 ОБЯЗАТЕЛЕН для работы рантайма: начиная с targetSdk 29 Android
+# переводит процесс в домен untrusted_app, где SELinux запрещает execute_no_trans
+# для app_data_file. Т.е. proot/oc-shell/opencode из files/ запустить нельзя
+# (java.io.IOException: error=13, Permission denied; в audit: avc denied execute_no_trans).
+# Из-за этого Play Protect ругается на установку — ставить через adb или
+# «Всё равно установить». Менять TARGET_SDK можно только вместе с выносом
+# исполняемых файлов из app-data (например, в lib/ как native-библиотеки).
+TARGET_SDK = 28
 DEFAULT_VERSION_CODE = 2
 DEFAULT_VERSION_NAME = "0.1.1"
 

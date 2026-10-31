@@ -8,9 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Looper;
-import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.webkit.HttpAuthHandler;
@@ -43,7 +41,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private static final int REQ_STORAGE_PERMISSION = 1002;
     private static final int REQ_FILE_CHOOSER = 1003;
     private static final int REQ_CAMERA = 1004;
-    private static final int REQ_NOTIFICATIONS = 1005;
 
     private WebView web;
     private ProgressBar progress;
@@ -76,13 +73,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private final java.util.Set<String> i18nSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Шаблон assets/projects_seed.js (подстановка проектов сервера в localStorage). */
     private String projectSeedJs = null;
-    /** Ждём возврата из системных настроек «Доступ ко всем файлам», чтобы открыть выбор папки. */
-    private boolean pickWaitingAccess = false;
-    private String pickWaitingTitle = null;
-    /** Успели ли уйти в системные настройки (защита от ложного onResume). */
-    private boolean pickLeftActivity = false;
-    /** Запрос POST_NOTIFICATIONS сделан один раз за процесс. */
-    private boolean notificationAsked = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -112,8 +102,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             web.resumeTimers();
         }
         registerClosedReceiver();
-        ensureNotificationPermission();
-        resumePickAfterAllFiles();
         // Пользователь вернулся в приложение: висящие в шторке «Ответ готов»
         // уже прочитаны (или будут прочитаны сейчас) — снимаем их.
         int dropped = Notify.cancelMessages(this);
@@ -125,9 +113,6 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     @Override
     protected void onPause() {
         foreground = false;
-        if (pickWaitingAccess) {
-            pickLeftActivity = true;
-        }
         unregisterClosedReceiver();
         if (web != null) {
             web.onPause();
@@ -223,85 +208,20 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     /** Вызывается из {@link WebBridge#pickFolder()}. Результат придёт в JS через ocmOnFolderPicked(). */
     public void pickFolder(String title) {
         runOnUiThread(() -> {
-            if (hasStorageAccess()) {
-                openFolderPicker(title);
+            if (!hasStoragePermission()) {
+                requestPermissions(
+                        new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                        REQ_STORAGE_PERMISSION);
                 return;
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // scoped storage: разрешения READ/WRITE_EXTERNAL_STORAGE на Android 11+
-                // не дают доступа к /sdcard — нужен «Доступ ко всем файлам» из настроек
-                pickWaitingAccess = true;
-                pickWaitingTitle = title;
-                pickLeftActivity = false;
-                openAllFilesAccessSettings();
-                return;
-            }
-            requestPermissions(
-                    new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    REQ_STORAGE_PERMISSION);
+            openFolderPicker(title);
         });
     }
 
-    /** Есть ли доступ к общей памяти (/sdcard) при текущем targetSdk. */
-    private boolean hasStorageAccess() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return Environment.isExternalStorageManager();
-        }
+    private boolean hasStoragePermission() {
         return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
                 == PackageManager.PERMISSION_GRANTED;
-    }
-
-    /** Экран «Доступ ко всем файлам» именно для нашего пакета. */
-    private void openAllFilesAccessSettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-            return;
-        } catch (Exception e) {
-            Log.w(TAG, "нет экрана «все файлы» для пакета, открываю общий список", e);
-        }
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-        } catch (Exception e) {
-            Log.w(TAG, "настройки «все файлы» недоступны", e);
-            pickWaitingAccess = false;
-            deliverPickedFolder(null, false);
-        }
-    }
-
-    /** Возврат из системных настроек: доступ выдан — продолжаем выбор папки, нет — отмена. */
-    private void resumePickAfterAllFiles() {
-        if (!pickWaitingAccess || !pickLeftActivity) {
-            return;
-        }
-        pickWaitingAccess = false;
-        pickLeftActivity = false;
-        String title = pickWaitingTitle;
-        pickWaitingTitle = null;
-        if (hasStorageAccess()) {
-            openFolderPicker(title);
-            return;
-        }
-        Log.w(TAG, "доступ ко всем файлам не выдан — выбор папки отменён");
-        deliverPickedFolder(null, false);
-    }
-
-    /**
-     * targetSdk 33+: POST_NOTIFICATIONS больше не выдаётся автоматически.
-     * Без него сервер работает, но пропадает уведомление в шторке и его кнопки.
-     */
-    private void ensureNotificationPermission() {
-        if (notificationAsked || Build.VERSION.SDK_INT < 33) {
-            return;
-        }
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                == PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
-        notificationAsked = true;
-        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                REQ_NOTIFICATIONS);
     }
 
     private void openFolderPicker(String title) {
