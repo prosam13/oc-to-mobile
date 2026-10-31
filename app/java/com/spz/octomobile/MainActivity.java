@@ -115,8 +115,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         foreground = false;
         unregisterClosedReceiver();
         if (web != null) {
+            // onPause() нужен: он переводит страницу в visibilityState='hidden', по которому
+            // веб-UI решает, что уведомление уместно. А pauseTimers() — НЕЛЬЗЯ: он замораживает
+            // JS-таймеры WebView, и UI, уйдя в фон, перестаёт обрабатывать поток событий сервера
+            // («агент закончил» / «нужно разрешение») — уведомления просто не доходят.
+            // Проверено на устройстве: со pauseTimers() setInterval в фоне даёт 1 тик за 10 с.
             web.onPause();
-            web.pauseTimers();
         }
         super.onPause();
     }
