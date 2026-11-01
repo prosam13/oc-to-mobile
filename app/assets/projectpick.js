@@ -48,10 +48,42 @@
         return true;
     }
 
+    /*
+     * Подписи родного интерфейса opencode зависят от его языка, поэтому ищем
+     * любой из вариантов: русский и английский. Иначе перехват работал бы
+     * только при русской локали opencode.
+     */
+    var LBL = {
+        dialog: ['Открыть проект', 'Open project'],
+        add: ['Добавить проект', 'Add project'],
+        all: ['Все проекты', 'All projects'],
+        confirm: ['Выбрать папку', 'Select folder', 'Choose folder']
+    };
+
+    function hasLabel(text, list) {
+        for (var i = 0; i < list.length; i++) {
+            if (text.indexOf(list[i]) >= 0) return true;
+        }
+        return false;
+    }
+
+    function clickAny(list) {
+        for (var i = 0; i < list.length; i++) {
+            if (clickText(list[i])) return true;
+        }
+        return false;
+    }
+
+    function countLeaves(list) {
+        var n = 0;
+        for (var i = 0; i < list.length; i++) n += leaves(list[i]).length;
+        return n;
+    }
+
     function dialog() {
         var nodes = document.querySelectorAll('[data-component="dialog-v2"]');
         for (var i = 0; i < nodes.length; i++) {
-            if (textOf(nodes[i]).indexOf('Открыть проект') >= 0) return nodes[i];
+            if (hasLabel(textOf(nodes[i]), LBL.dialog)) return nodes[i];
         }
         return null;
     }
@@ -102,7 +134,7 @@
         var exp = dd.getAttribute('aria-expanded');
         if (exp === 'true') return true;
         // Меню могло остаться открытым от предыдущего действия.
-        return leaves('Добавить проект').length > 0;
+        return countLeaves(LBL.add) > 0;
     }
 
     async function openDialog() {
@@ -110,18 +142,18 @@
         var dd = document.querySelector('[data-component="home-projects-dropdown"]');
         if (dd) {
             if (!menuOpen(dd)) dd.click();
-        } else if (!clickText('Все проекты')) {
+        } else if (!clickAny(LBL.all)) {
             log('нет выпадающего списка проектов');
             return false;
         }
         await sleep(450);
-        if (!clickText('Добавить проект')) {
+        if (!clickAny(LBL.add)) {
             // Меню могло быть закрыто кликом — пробуем ещё раз.
             if (dd) {
                 if (!menuOpen(dd)) dd.click();
                 await sleep(450);
             }
-            if (!clickText('Добавить проект')) {
+            if (!clickAny(LBL.add)) {
                 log('нет пункта «Добавить проект»');
                 return false;
             }
@@ -151,7 +183,7 @@
             }
             setPath(input, path);
             await sleep(800);
-            if (!clickText('Выбрать папку')) {
+            if (!clickAny(LBL.confirm)) {
                 log('нет кнопки подтверждения');
                 return 'no-confirm';
             }
@@ -171,7 +203,10 @@
 
     /** Пункт меню «Добавить проект», в который пришёлся клик. */
     function addProjectHit(target) {
-        var els = leaves('Добавить проект');
+        var els = [];
+        for (var k = 0; k < LBL.add.length; k++) {
+            els = els.concat(leaves(LBL.add[k]));
+        }
         for (var i = 0; i < els.length; i++) {
             if (els[i] === target || (target && els[i].contains(target))) return els[i];
         }
@@ -184,7 +219,7 @@
         if (bypass) return;
         // Быстрый отсев: подпись пункта длиннее одного слова, поэтому
         // проверяем текст цели, а не сканируем весь документ.
-        if (String((ev.target && ev.target.textContent) || '').indexOf('Добавить проект') < 0) return;
+        if (!hasLabel(String((ev.target && ev.target.textContent) || ''), LBL.add)) return;
         if (!addProjectHit(ev.target)) return;
         ev.preventDefault();
         ev.stopPropagation();

@@ -331,4 +331,28 @@ public class WebBridge {
             }
         });
     }
+
+    /** Текущий язык оболочки: «ru» или «en». */
+    @JavascriptInterface
+    public String uiLang() {
+        return UiText.lang(activity);
+    }
+
+    /**
+     * Пользователь выбрал язык на стартовом экране. Сохраняем выбор и обновляем
+     * названия каналов уведомлений — они создаются один раз и иначе остаются
+     * на прежнем языке.
+     */
+    @JavascriptInterface
+    public void setUiLang(String lang) {
+        if (!trusted()) return;
+        UiText.setLang(activity, lang);
+        Log.i(TAG, "язык интерфейса: " + UiText.lang(activity));
+        activity.runOnUiThread(() -> {
+            Notify.recreateChannels(activity);
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).republishStatus();
+            }
+        });
+    }
 }

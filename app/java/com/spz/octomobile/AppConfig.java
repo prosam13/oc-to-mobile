@@ -85,5 +85,8 @@ public final class AppConfig {
     public static final String PREF_SERVERS = "servers";
     public static final String PREF_ACTIVE_SERVER = "active_server";
 
+    /** Ключ prefs: язык интерфейса («ru», «en» или пусто — по языку системы). */
+    public static final String PREF_UI_LANG = "ui_lang";
+
     private AppConfig() {}
 }

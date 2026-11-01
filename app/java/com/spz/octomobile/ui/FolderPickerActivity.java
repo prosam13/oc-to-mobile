@@ -183,8 +183,8 @@ public class FolderPickerActivity extends Activity {
         String path = currentDir != null ? currentDir.getAbsolutePath() : DEFAULT_START_PATH;
         pathView.setText(path);
         countView.setText(denied
-                ? getString(R.string.folder_picker_unreadable)
-                : getString(R.string.folder_picker_count, folders.size()));
+                ? com.spz.octomobile.UiText.get(this, "folder.unreadable")
+                : com.spz.octomobile.UiText.get(this, "folder.count", folders.size()));
 
         boolean canGoUp = currentDir != null && currentDir.getParentFile() != null;
         upButton.setEnabled(canGoUp);

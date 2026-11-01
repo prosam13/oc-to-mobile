@@ -87,8 +87,8 @@ public class RuntimeService extends Service {
         super.onCreate();
         Notify.ensureChannels(this);
         createChannel();
-        startForeground(NOTIFICATION_ID, buildNotification("Подготовка рантайма…"));
-        RuntimeBus.get().publish(RuntimeBus.State.PREPARING, "Подготовка рантайма…", null);
+        startForeground(NOTIFICATION_ID, buildNotification(UiText.get(this, "rt.preparing")));
+        RuntimeBus.get().publish(RuntimeBus.State.PREPARING, UiText.get(this, "rt.preparing"), null);
     }
 
     @Override
@@ -169,7 +169,7 @@ public class RuntimeService extends Service {
                 prefs().edit().putString(AppConfig.PREF_SERVER_BASE, stripSlash(dev)).apply();
                 startEventStream(dev, devPass);
                 loadServerProjects(dev, devPass);
-                bus.publish(RuntimeBus.State.READY, "внешний сервер: " + dev, dev);
+                bus.publish(RuntimeBus.State.READY, UiText.get(this, "rt.external", dev), dev);
                 maybeCheckUpdates(new Paths(getFilesDir()), true);
                 return;
             }
@@ -180,7 +180,7 @@ public class RuntimeService extends Service {
             }
 
             RuntimeInstaller installer = new RuntimeInstaller(this, paths);
-            publish(bus, RuntimeBus.State.PREPARING, "Проверка окружения (" + installer.abi() + ")…");
+            publish(bus, RuntimeBus.State.PREPARING, UiText.get(this, "rt.envCheck", installer.abi()));
             if (!installer.payloadPresent()) {
                 fail(bus, "В сборке нет рантайма для " + installer.abi() + ".\n"
                         + "Соберите payload: python tools\\fetch_runtime.py и установите APK с --with-runtime.\n"
@@ -189,14 +189,14 @@ public class RuntimeService extends Service {
                 return;
             }
 
-            publish(bus, RuntimeBus.State.PREPARING, "Установка рантайма (" + installer.abi() + ")…");
+            publish(bus, RuntimeBus.State.PREPARING, UiText.get(this, "rt.installing", installer.abi()));
             String installError = installer.ensure();
             if (installError != null) {
                 fail(bus, installError);
                 return;
             }
 
-            publish(bus, RuntimeBus.State.PREPARING, "Проверка shell…");
+            publish(bus, RuntimeBus.State.PREPARING, UiText.get(this, "rt.shellCheck"));
             File shell = GuestShell.write(paths);
             GuestShell.SelfTest selfTest = GuestShell.selfTest(paths, shell, SHELL_SELFTEST_TIMEOUT_MS);
             if (!selfTest.ok) {
@@ -205,7 +205,7 @@ public class RuntimeService extends Service {
                 Log.w(TAG, "proot не прошёл round-trip: " + selfTest.output);
             }
 
-            publish(bus, RuntimeBus.State.STARTING, "Запуск сервера…");
+            publish(bus, RuntimeBus.State.STARTING, UiText.get(this, "rt.starting"));
             SessionStore sessions = new SessionStore(paths);
             String password = sessions.password();
             // После force-stop дочерний opencode остаётся жив и держит порт: адрес менялся
@@ -252,9 +252,10 @@ public class RuntimeService extends Service {
             }
             if (info == null) {
                 String tail = server.logFile() == null ? "" : ProcessUtil.tail(server.logFile(), 40, 4000);
-                registerFailure(bus, "Сервер не запустился за "
-                        + (AppConfig.READY_TIMEOUT_MS / 1000) + " с.\n\nЛог ("
-                        + (server.logFile() == null ? "-" : server.logFile()) + "):\n" + tail);
+                registerFailure(bus, UiText.get(this, "rt.timeout",
+                        AppConfig.READY_TIMEOUT_MS / 1000,
+                        server.logFile() == null ? "-" : server.logFile().toString(),
+                        tail));
                 return;
             }
 
@@ -270,10 +271,10 @@ public class RuntimeService extends Service {
             String url = "http://127.0.0.1:" + port + "/";
             startEventStream("http://127.0.0.1:" + port, password);
             loadServerProjects("http://127.0.0.1:" + port, password);
-            bus.publish(RuntimeBus.State.READY, "Сервер запущен на порту " + port, url);
+            bus.publish(RuntimeBus.State.READY, UiText.get(this, "rt.ready", port), url);
             runtimeUp = true;
             maybeCheckUpdates(paths, false);
-            updateNotification(getString(R.string.notif_ready));
+            updateNotification(UiText.get(this, "rt.running"));
             Log.i(TAG, "runtime ready: " + url + (selfTest.ok ? "" : " (shell без proot)"));
         } catch (Throwable t) {
             Log.e(TAG, "bootstrap failed", t);
@@ -433,7 +434,7 @@ public class RuntimeService extends Service {
 
     private void fail(RuntimeBus bus, String message) {
         bus.publish(RuntimeBus.State.FAILED, message, null);
-        updateNotification("Ошибка: " + firstLine(message));
+        updateNotification(UiText.get(this, "rt.error", firstLine(message)));
     }
 
     /** Учитывает быстрые падения и на третьем подряд включает переустановку окружения. */
@@ -479,8 +480,8 @@ public class RuntimeService extends Service {
             return;
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Рантайм", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("Состояние локального сервера opencode");
+        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, UiText.get(this, "ch.runtime.title"), NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription(UiText.get(this, "ch.runtime.desc"));
         nm.createNotificationChannel(ch);
     }
 
@@ -531,7 +532,7 @@ public class RuntimeService extends Service {
             }
         }
         if (!restarting) {
-            RuntimeBus.get().publish(RuntimeBus.State.FAILED, "Сервис остановлен", null);
+            RuntimeBus.get().publish(RuntimeBus.State.FAILED, UiText.get(this, "rt.stopped"), null);
         }
         super.onDestroy();
     }

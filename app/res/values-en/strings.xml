@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OC to mobile</string>
+    <string name="status_preparing">Preparing runtime…</string>
+    <string name="runtime_unavailable">Runtime is not installed</string>
+    <string name="notif_ready">Server is running</string>
+    <string name="server_local_name">This phone</string>
+
+    <!-- Folder picker -->
+    <string name="folder_picker_pick">Select</string>
+    <string name="folder_picker_cancel">Cancel</string>
+    <string name="folder_picker_pick_this">Select this folder</string>
+    <string name="folder_picker_up">Up</string>
+    <string name="folder_picker_empty">Folder is empty</string>
+    <string name="folder_picker_unreadable">Folder is not accessible</string>
+    <string name="folder_picker_count">Folders: %d</string>
+    <string name="folder_picker_no_access">No access to files</string>
+    <string name="folder_picker_no_access_hint">The app is not allowed to access files. Allow file access in the system settings.</string>
+    <string name="folder_picker_request_access">Allow access</string>
+</resources>

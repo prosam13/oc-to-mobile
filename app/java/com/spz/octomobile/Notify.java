@@ -47,20 +47,37 @@ public final class Notify {
             return;
         }
         NotificationChannel ch = new NotificationChannel(CHANNEL_PERMISSIONS,
-                "Запросы разрешения", NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("Агент просит разрешение на действие");
+                UiText.get(c, "ch.perm.title"), NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription(UiText.get(c, "ch.perm.desc"));
         ch.enableVibration(true);
         ch.setSound(null, null);
         nm.createNotificationChannel(ch);
         NotificationChannel rt = new NotificationChannel(CHANNEL_RUNTIME,
-                "Рантайм", NotificationManager.IMPORTANCE_LOW);
-        rt.setDescription("Состояние локального сервера opencode");
+                UiText.get(c, "ch.runtime.title"), NotificationManager.IMPORTANCE_LOW);
+        rt.setDescription(UiText.get(c, "ch.runtime.desc"));
         nm.createNotificationChannel(rt);
         NotificationChannel msg = new NotificationChannel(CHANNEL_MESSAGES,
-                "Ответы агента", NotificationManager.IMPORTANCE_HIGH);
-        msg.setDescription("Агент завершил ответ, задал вопрос или упал с ошибкой");
+                UiText.get(c, "ch.msg.title"), NotificationManager.IMPORTANCE_HIGH);
+        msg.setDescription(UiText.get(c, "ch.msg.desc"));
         msg.enableVibration(true);
         nm.createNotificationChannel(msg);
+    }
+
+    /**
+     * Пересоздаёт каналы после смены языка интерфейса: название и описание канала
+     * задаются при создании, поэтому обновить их можно только пересозданием.
+     */
+    public static void recreateChannels(Context c) {
+        if (Build.VERSION.SDK_INT < 26) {
+            return;
+        }
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) {
+            return;
+        }
+        nm.deleteNotificationChannel(CHANNEL_PERMISSIONS);
+        nm.deleteNotificationChannel(CHANNEL_MESSAGES);
+        ensureChannels(c);
     }
 
     /** Стабильный id уведомления: своё пространство, чтобы не пересечься с запросами разрешения. */
@@ -161,7 +178,7 @@ public final class Notify {
                 ? new Notification.Builder(c, CHANNEL_PERMISSIONS)
                 : new Notification.Builder(c);
 
-        b.setContentTitle("Агент просит разрешение")
+        b.setContentTitle(UiText.get(c, "perm.title"))
                 .setContentText(text(action, detail))
                 .setStyle(new Notification.BigTextStyle().bigText(text(action, detail)))
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
@@ -171,9 +188,9 @@ public final class Notify {
                 .setOngoing(false)
                 .setContentIntent(contentPi);
 
-        b.addAction(action(c, requestId, sessionId, "Разрешить", "once", R.drawable.ic_check));
-        b.addAction(action(c, requestId, sessionId, "Всегда", "always", R.drawable.ic_done_all));
-        b.addAction(action(c, requestId, sessionId, "Запретить", "reject", R.drawable.ic_close));
+        b.addAction(action(c, requestId, sessionId, UiText.get(c, "perm.allow"), "once", R.drawable.ic_check));
+        b.addAction(action(c, requestId, sessionId, UiText.get(c, "perm.always"), "always", R.drawable.ic_done_all));
+        b.addAction(action(c, requestId, sessionId, UiText.get(c, "perm.reject"), "reject", R.drawable.ic_close));
 
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {

@@ -65,7 +65,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private android.webkit.ValueCallback<Uri[]> fileChooserCallback = null;
     /** Запрос камеры из WebView ждёт системного разрешения CAMERA. */
     private android.webkit.PermissionRequest pendingCameraRequest = null;
-    private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"Подготовка…\"}";
+    /** Последнее состояние рантайма для веб-экрана; текст по умолчанию подставит сам экран. */
+    private String lastStateJson = "{\"state\":\"PREPARING\",\"message\":\"\"}";
     /** Готовые (дополненные) чанки русской локали: url -> js. */
     private final java.util.concurrent.ConcurrentHashMap<String, String> i18nCache =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -603,8 +604,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     handler.proceed(user, pass);
                 } else {
                     handler.cancel();
-                    showStatus("Сервер требует пароль (host=" + host + "). Задайте: adb shell am start "
-                            + "-n com.spz.octomobile/.MainActivity -e pass <пароль>");
+                    showStatus(UiText.get(MainActivity.this, "main.needPassword", host));
                 }
             }
 
@@ -641,7 +641,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
-                    showStatus("Ошибка загрузки: " + error.getDescription());
+                    showStatus(UiText.get(MainActivity.this, "main.loadError", error.getDescription()));
                     // Восстановленная страница не открылась (сервер ещё не поднялся) —
                     // показываем экран серверов, чтобы пользователь не остался с ошибкой.
                     if (restoringPage && !serversScreen) {
@@ -707,10 +707,33 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     : "text/html";
             Log.i(TAG, "asset: " + name + " -> " + SERVERS_HOST);
             // У картинки кодировку не указываем: WebResourceResponse ждёт её только для текста.
-            return new android.webkit.WebResourceResponse(mime, mime.startsWith("image/") ? null : "UTF-8", in);
+            if (mime.startsWith("image/")) {
+                return new android.webkit.WebResourceResponse(mime, null, in);
+            }
+            // В текстовые ассеты подставляем выбранный язык интерфейса: страница
+            // стартового экрана не умеет спрашивать настройки сама до первой отрисовки.
+            byte[] raw = readAll(in);
+            String text = new String(raw, "UTF-8").replace("%OCM_LANG%", UiText.lang(this));
+            return new android.webkit.WebResourceResponse(mime, "UTF-8",
+                    new java.io.ByteArrayInputStream(text.getBytes("UTF-8")));
         } catch (Exception e) {
             Log.w(TAG, "asset не найден: " + name);
             return null;
+        }
+    }
+
+    /** Читает поток целиком (нужно для подстановки языка в текстовые ассеты). */
+    private static byte[] readAll(java.io.InputStream in) throws java.io.IOException {
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            in.close();
         }
     }
 
@@ -977,9 +1000,31 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         web.loadUrl(url);
     }
 
+    /**
+     * Пересобирает последний статус на текущем языке интерфейса. Нужен после смены
+     * языка: сервер уже отдал строку по-старому, а экран показывает её как есть.
+     */
+    public void republishStatus() {
+        RuntimeBus bus = RuntimeBus.get();
+        RuntimeBus.State state = bus.state();
+        if (state == RuntimeBus.State.READY) {
+            if (ServerStore.isLocalActive(this)) {
+                int port = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                        .getInt(AppConfig.PREF_LAST_PORT, 0);
+                bus.publish(state, UiText.get(this, "rt.ready", port), bus.url());
+            } else {
+                bus.publish(state, UiText.get(this, "rt.external", ServerStore.activeUrl(this)), bus.url());
+            }
+        } else if (state == RuntimeBus.State.PREPARING) {
+            bus.publish(state, UiText.get(this, "rt.preparing"), bus.url());
+        } else if (state == RuntimeBus.State.STARTING) {
+            bus.publish(state, UiText.get(this, "rt.connecting"), bus.url());
+        }
+    }
+
     /** Пользователь нажал «Перезапустить»: перезапускаем сервис целиком. */
     public void startRuntimeRestart() {
-        RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Перезапуск рантайма…", null);
+        RuntimeBus.get().publish(RuntimeBus.State.STARTING, UiText.get(this, "rt.restart"), null);
         wantServer = false;
         serversScreen = true;
         showServers();
@@ -1008,7 +1053,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         wantServer = true;
         serverPageLoaded = false;
         pendingUrl = null;
-        RuntimeBus.get().publish(RuntimeBus.State.STARTING, "Подключаюсь к серверу…", null);
+        RuntimeBus.get().publish(RuntimeBus.State.STARTING, UiText.get(this, "rt.connecting"), null);
         if (!serversScreen) {
             serversScreen = true;
             lastLoadedUrl = SERVERS_URL;

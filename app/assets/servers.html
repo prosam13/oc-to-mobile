@@ -197,6 +197,11 @@
     background: rgba(248, 81, 73, .14); border-color: var(--err); color: #fff;
   }
   .quit p { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+  /* ── переключатель языка ───────────────────────────────────────────────── */
+  .lang { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
+  .lang button { padding: 7px 16px; font-size: 12.5px; border-radius: 999px; background: transparent; }
+  .lang button.on { border-color: var(--accent); color: var(--accent); background: rgba(88, 166, 255, .1); }
 </style>
 </head>
 <body>
@@ -206,51 +211,53 @@
   <div class="brand">
     <div class="logo"><img src="/icon.png" alt=""></div>
     <div>
-      <h1>Подключиться</h1>
-      <p>К серверу на этом телефоне или на компьютере в сети</p>
+      <h1 id="brandTitle"></h1>
+      <p id="brandSub"></p>
     </div>
   </div>
 
-  <div class="runtime" id="runtime">Проверяю локальный сервер…</div>
+  <div class="runtime" id="runtime"></div>
 
   <div class="card">
-    <h2>Выбрать сервер</h2>
+    <h2 id="serversTitle"></h2>
     <div id="list" style="display:grid;gap:10px"></div>
   </div>
 
   <div class="card">
-    <h2>Подключить компьютер</h2>
+    <h2 id="pcTitle"></h2>
 
     <div class="row">
       <div class="grow">
-        <div class="label">Ссылка подключения</div>
+        <div class="label" id="linkLabel"></div>
         <input id="link" type="text" autocomplete="off" placeholder="http://192.168.1.2:4096/auth/connect/…">
       </div>
     </div>
     <div class="row">
-      <button id="scan" class="primary">Сканировать QR</button>
-      <button id="linkGo">Подключить по ссылке</button>
+      <button id="scan" class="primary"></button>
+      <button id="linkGo"></button>
     </div>
 
     <div class="divider"></div>
 
-    <div class="label">Нет ссылки? Адрес и пароль</div>
+    <div class="label" id="urlLabel"></div>
     <input id="url" type="text" autocomplete="off" placeholder="http://192.168.1.2:4096">
-    <input id="pass" type="password" autocomplete="off" placeholder="пароль сервера">
+    <input id="pass" type="password" autocomplete="off">
     <div class="row">
-      <button id="passGo">Подключить по паролю</button>
+      <button id="passGo"></button>
     </div>
-    <div class="hint">
-      Ссылку и QR показывает команда <code>opencode pair</code> на компьютере,
-      пароль — <code>opencode service get password</code>.
-    </div>
+    <div class="hint" id="hint"></div>
 
     <div id="msg" class="msg"></div>
   </div>
 
   <div class="quit">
-    <button id="quit">Выйти из приложения</button>
-    <p>Остановит сервер и выгрузит приложение из памяти.</p>
+    <button id="quit"></button>
+    <p id="quitHint"></p>
+  </div>
+
+  <div class="lang">
+    <button id="langRu">RU</button>
+    <button id="langEn">EN</button>
   </div>
 </div>
 
@@ -258,14 +265,132 @@
   <video id="cam" playsinline muted></video>
   <div class="frame"></div>
   <div class="bar">
-    <span id="scanHint">Наведите камеру на QR-код</span>
-    <button id="scanClose">Закрыть</button>
+    <span id="scanHint"></span>
+    <button id="scanClose"></button>
   </div>
 </div>
 
 <script>
 (function () {
   'use strict';
+
+  /* Язык: приложение подставляет %OCM_LANG% ('ru' | 'en' | пусто = авто).
+     Если шаблон не подставлен (страница открыта вне приложения), берём язык системы. */
+  var forcedRaw = '%OCM_LANG%';
+  var forced = /^(ru|en)$/.test(forcedRaw) ? forcedRaw : '';
+  var L = (forced || navigator.language || 'en').toLowerCase().indexOf('ru') === 0 ? 'ru' : 'en';
+
+  var S = {
+    ru: {
+      'brand.title': 'Подключиться',
+      'brand.sub': 'К серверу на этом телефоне или на компьютере в сети',
+      'runtime.checking': 'Проверяю локальный сервер…',
+      'runtime.ready': 'Сервер готов',
+      'runtime.readyWith': 'Сервер готов · {0}',
+      'runtime.failed': 'Не удалось подключиться',
+      'runtime.connecting': 'Подключаюсь к серверу…',
+      'section.servers': 'Выбрать сервер',
+      'section.computer': 'Подключить компьютер',
+      'label.link': 'Ссылка подключения',
+      'label.urlPass': 'Нет ссылки? Адрес и пароль',
+      'ph.pass': 'пароль сервера',
+      'btn.scan': 'Сканировать QR',
+      'btn.linkGo': 'Подключить по ссылке',
+      'btn.passGo': 'Подключить по паролю',
+      'btn.connect': 'Подключиться',
+      'btn.delete': 'Удалить',
+      'hint.pair': 'Ссылку и QR показывает команда <code>opencode pair</code> на компьютере, пароль — <code>opencode service get password</code>.',
+      'quit.btn': 'Выйти из приложения',
+      'quit.hint': 'Остановит сервер и выгрузит приложение из памяти.',
+      'quit.armed': 'Точно выйти? Нажмите ещё раз',
+      'quit.busy': 'Выключаю…',
+      'scan.hint': 'Наведите камеру на QR-код',
+      'scan.close': 'Закрыть',
+      'badge.phone': 'телефон',
+      'badge.computer': 'компьютер',
+      'item.local': 'локальный рантайм на этом телефоне',
+      'item.phone': 'Этот телефон',
+      'confirm.delete': 'Удалить сервер «{0}»?',
+      'status.switching': 'Переключаюсь…',
+      'status.connecting': 'Подключаюсь…',
+      'status.checking': 'Проверяю сервер…',
+      'err.switch': 'Не удалось переключить сервер',
+      'err.emptyLink': 'Пустая ссылка',
+      'err.notCode': 'Это не код OC to mobile',
+      'err.noUrl': 'В коде нет адреса сервера',
+      'err.badCode': 'Код подключения повреждён',
+      'err.notLink': 'Это не ссылка подключения',
+      'err.noToken': 'Сервер не выдал пароль',
+      'err.expired': 'Ссылка устарела — получите новую в opencode pair',
+      'err.unreachable': 'Сервер недоступен. Проверьте, что он запущен и телефон в той же сети',
+      'err.badAddr': 'Адрес должен начинаться с http:// или https://',
+      'err.noAnswer': 'Нет ответа от сервера',
+      'err.badPassword': 'Неверный пароль',
+      'err.http': 'Сервер ответил HTTP {0}',
+      'err.save': 'Не удалось сохранить сервер',
+      'err.noUrlInput': 'Введите адрес сервера',
+      'err.noScanner': 'На этом устройстве сканер недоступен — вставьте ссылку вручную',
+      'err.camera': 'Камера недоступна: {0}'
+    },
+    en: {
+      'brand.title': 'Connect',
+      'brand.sub': 'To a server on this phone or on your computer',
+      'runtime.checking': 'Checking the local server…',
+      'runtime.ready': 'Server ready',
+      'runtime.readyWith': 'Server ready · {0}',
+      'runtime.failed': 'Could not connect',
+      'runtime.connecting': 'Connecting to the server…',
+      'section.servers': 'Choose a server',
+      'section.computer': 'Connect a computer',
+      'label.link': 'Connection link',
+      'label.urlPass': 'No link? Address and password',
+      'ph.pass': 'server password',
+      'btn.scan': 'Scan QR',
+      'btn.linkGo': 'Connect by link',
+      'btn.passGo': 'Connect with password',
+      'btn.connect': 'Connect',
+      'btn.delete': 'Delete',
+      'hint.pair': 'The link and QR are shown by <code>opencode pair</code> on the computer, the password by <code>opencode service get password</code>.',
+      'quit.btn': 'Quit the app',
+      'quit.hint': 'Stops the server and unloads the app from memory.',
+      'quit.armed': 'Really quit? Tap again',
+      'quit.busy': 'Shutting down…',
+      'scan.hint': 'Point the camera at the QR code',
+      'scan.close': 'Close',
+      'badge.phone': 'phone',
+      'badge.computer': 'computer',
+      'item.local': 'local runtime on this phone',
+      'item.phone': 'This phone',
+      'confirm.delete': 'Delete server “{0}”?',
+      'status.switching': 'Switching…',
+      'status.connecting': 'Connecting…',
+      'status.checking': 'Checking the server…',
+      'err.switch': 'Could not switch the server',
+      'err.emptyLink': 'Empty link',
+      'err.notCode': 'This is not an OC to mobile code',
+      'err.noUrl': 'The code has no server address',
+      'err.badCode': 'The connection code is corrupted',
+      'err.notLink': 'This is not a connection link',
+      'err.noToken': 'The server did not return a password',
+      'err.expired': 'The link has expired — get a new one with opencode pair',
+      'err.unreachable': 'Server unreachable. Check that it is running and the phone is on the same network',
+      'err.badAddr': 'The address must start with http:// or https://',
+      'err.noAnswer': 'No response from the server',
+      'err.badPassword': 'Wrong password',
+      'err.http': 'The server returned HTTP {0}',
+      'err.save': 'Could not save the server',
+      'err.noUrlInput': 'Enter the server address',
+      'err.noScanner': 'No QR scanner on this device — paste the link manually',
+      'err.camera': 'Camera unavailable: {0}'
+    }
+  };
+
+  function t(key, a, b) {
+    var v = (S[L] && S[L][key]) || S.en[key] || key;
+    if (a !== undefined) v = v.split('{0}').join(a);
+    if (b !== undefined) v = v.split('{1}').join(b);
+    return v;
+  }
 
   var bridge = window.OCMobile || null;
   var listEl = document.getElementById('list');
@@ -276,6 +401,39 @@
   var stream = null;
   var detector = null;
   var scanning = false;
+
+  /* Заполнение статичных подписей из словаря: разметка одна, тексты — по языку. */
+  function applyLang() {
+    document.documentElement.lang = L;
+    document.title = (L === 'ru' ? 'Серверы' : 'Servers') + ' — OC to mobile';
+    function set(id, key) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = t(key);
+    }
+    set('brandTitle', 'brand.title');
+    set('brandSub', 'brand.sub');
+    set('serversTitle', 'section.servers');
+    set('pcTitle', 'section.computer');
+    set('linkLabel', 'label.link');
+    set('urlLabel', 'label.urlPass');
+    set('scan', 'btn.scan');
+    set('linkGo', 'btn.linkGo');
+    set('passGo', 'btn.passGo');
+    set('quit', 'quit.btn');
+    set('quitHint', 'quit.hint');
+    set('scanClose', 'scan.close');
+    set('scanHint', 'scan.hint');
+    var hint = document.getElementById('hint');
+    if (hint) hint.innerHTML = t('hint.pair');
+    var pass = document.getElementById('pass');
+    if (pass) pass.placeholder = t('ph.pass');
+    var rt = document.getElementById('runtime');
+    if (rt && !rt.textContent) rt.textContent = t('runtime.checking');
+    var ru = document.getElementById('langRu');
+    var en = document.getElementById('langEn');
+    if (ru) ru.className = L === 'ru' ? 'on' : '';
+    if (en) en.className = L === 'en' ? 'on' : '';
+  }
 
   function log(s) {
     try { if (bridge && bridge.log) bridge.log('servers: ' + s); } catch (e) {}
@@ -319,18 +477,18 @@
       top.className = 'top';
       var name = document.createElement('div');
       name.className = 'name';
-      name.textContent = p.name || p.url || p.id;
+      name.textContent = p.local ? t('item.phone') : (p.name || p.url || p.id);
       top.appendChild(name);
       var badge = document.createElement('span');
       badge.className = 'badge' + (p.local ? ' local' : '');
-      badge.textContent = p.local ? 'телефон' : 'компьютер';
+      badge.textContent = p.local ? t('badge.phone') : t('badge.computer');
       top.appendChild(badge);
       el.appendChild(top);
 
       if (p.local) {
         var sub = document.createElement('div');
         sub.className = 'url';
-        sub.textContent = 'локальный рантайм на этом телефоне';
+        sub.textContent = t('item.local');
         el.appendChild(sub);
       } else if (p.url) {
         var url = document.createElement('div');
@@ -343,17 +501,17 @@
       actions.className = 'actions';
 
       var go = document.createElement('button');
-      go.textContent = 'Подключиться';
+      go.textContent = t('btn.connect');
       go.className = 'primary';
       go.onclick = function () { activate(p.id); };
       actions.appendChild(go);
 
       if (!p.local) {
         var del = document.createElement('button');
-        del.textContent = 'Удалить';
+        del.textContent = t('btn.delete');
         del.className = 'danger';
         del.onclick = function () {
-          if (!confirm('Удалить сервер «' + (p.name || p.url) + '»?')) return;
+          if (!confirm(t('confirm.delete', p.local ? t('item.phone') : (p.name || p.url)))) return;
           call('removeServer', p.id);
           log('удалён профиль ' + p.id);
           render();
@@ -367,14 +525,14 @@
   }
 
   function activate(id) {
-    show('wait', 'Переключаюсь…');
+    show('wait', t('status.switching'));
     var ok = call('activateServer', id);
     log('активирован профиль ' + id + ': ' + ok);
     if (ok === 'true') {
-      show('ok', 'Подключаюсь…');
+      show('ok', t('status.connecting'));
       return;
     }
-    show('err', 'Не удалось переключить сервер');
+    show('err', t('err.switch'));
   }
 
   /* ── проверка и сохранение ────────────────────────────────────────────── */
@@ -388,21 +546,21 @@
   // Ссылка pairing: http://host:port/auth/connect/<code>  либо JSON {code, urls[]}
   function parseLink(text) {
     var s = (text || '').trim();
-    if (!s) return { error: 'Пустая ссылка' };
+    if (!s) return { error: t('err.emptyLink') };
 
     if (s.charAt(0) === '{') {
       var obj = json(s, null);
-      if (!obj || !obj.code) return { error: 'Это не код OC to mobile' };
+      if (!obj || !obj.code) return { error: t('err.notCode') };
       var urls = (obj.urls || []).slice();
       if (!urls.length && obj.url) urls.push(obj.url);
-      if (!urls.length) return { error: 'В коде нет адреса сервера' };
+      if (!urls.length) return { error: t('err.noUrl') };
       return { code: obj.code, urls: urls.map(baseOf) };
     }
 
     var m = /^([a-z]+:\/\/[^/]+)\/auth\/connect\/([A-Za-z0-9_-]+)\/?$/i.exec(s);
     if (!m) {
-      if (/\/auth\/connect\//.test(s)) return { error: 'Код подключения повреждён' };
-      return { error: 'Это не ссылка подключения' };
+      if (/\/auth\/connect\//.test(s)) return { error: t('err.badCode') };
+      return { error: t('err.notLink') };
     }
     return { code: m[2], urls: [baseOf(m[1])] };
   }
@@ -423,31 +581,31 @@
       if (r.status === 200) {
         var obj = json(r.body, null);
         var token = obj && (obj.token || obj.password);
-        if (!token) return { error: 'Сервер не выдал пароль' };
+        if (!token) return { error: t('err.noToken') };
         return { url: base, password: token };
       }
-      if (r.status === 401 || r.status === 400) return { error: 'Ссылка устарела — получите новую в opencode pair' };
+      if (r.status === 401 || r.status === 400) return { error: t('err.expired') };
     }
-    return { error: 'Сервер недоступен. Проверьте, что он запущен и телефон в той же сети' };
+    return { error: t('err.unreachable') };
   }
 
   function connectByPassword(url, password) {
     var base = baseOf((url || '').trim());
     if (!/^https?:\/\//i.test(base)) {
       if (/^[^\s/:]+:\d+$/.test(base)) base = 'http://' + base;
-      else return { error: 'Адрес должен начинаться с http:// или https://' };
+      else return { error: t('err.badAddr') };
     }
     var r = probe(base + '/api/info', password);
-    if (!r) return { error: 'Нет ответа от сервера' };
+    if (!r) return { error: t('err.noAnswer') };
     if (r.status === 200) return { url: base, password: password };
-    if (r.status === 401) return { error: 'Неверный пароль' };
-    return { error: 'Сервер ответил HTTP ' + r.status };
+    if (r.status === 401) return { error: t('err.badPassword') };
+    return { error: t('err.http', r.status) };
   }
 
   function save(res, name) {
     var id = call('saveServer', res.url, res.password, name || '');
     log('профиль сохранён: ' + res.url + ' -> ' + id);
-    if (!id) { show('err', 'Не удалось сохранить сервер'); return; }
+    if (!id) { show('err', t('err.save')); return; }
     activate(id);
   }
 
@@ -456,7 +614,7 @@
     var text = document.getElementById('link').value;
     var link = parseLink(text);
     if (link.error) { show('err', link.error); return; }
-    show('wait', 'Проверяю сервер…');
+    show('wait', t('status.checking'));
     setTimeout(function () {
       var res = connectByCode(link.code, link.urls);
       if (res.error) { show('err', res.error); return; }
@@ -468,8 +626,8 @@
     hideMsg();
     var url = document.getElementById('url').value;
     var pass = document.getElementById('pass').value;
-    if (!url.trim()) { show('err', 'Введите адрес сервера'); return; }
-    show('wait', 'Проверяю сервер…');
+    if (!url.trim()) { show('err', t('err.noUrlInput')); return; }
+    show('wait', t('status.checking'));
     setTimeout(function () {
       var res = connectByPassword(url, pass);
       if (res.error) { show('err', res.error); return; }
@@ -513,12 +671,12 @@
   function startScan() {
     hideMsg();
     if (typeof window.BarcodeDetector !== 'function') {
-      show('err', 'На этом устройстве сканер недоступен — вставьте ссылку вручную');
+      show('err', t('err.noScanner'));
       return;
     }
     scanWrap.hidden = false;
     document.body.classList.add('lock');
-    scanHint.textContent = 'Наведите камеру на QR-код';
+    scanHint.textContent = t('scan.hint');
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
       .then(function (s) {
         stream = s;
@@ -529,7 +687,7 @@
         requestAnimationFrame(tick);
       })
       .catch(function (e) {
-        scanHint.textContent = 'Камера недоступна: ' + e.message;
+        scanHint.textContent = t('err.camera', e.message);
         log('камера: ' + e.message);
       });
   }
@@ -548,31 +706,39 @@
   function disarmQuit() {
     quitArmed = false;
     quitBtn.classList.remove('armed');
-    quitBtn.textContent = 'Выйти из приложения';
+    quitBtn.textContent = t('quit.btn');
   }
 
   quitBtn.onclick = function () {
     if (!quitArmed) {
       quitArmed = true;
       quitBtn.classList.add('armed');
-      quitBtn.textContent = 'Точно выйти? Нажмите ещё раз';
+      quitBtn.textContent = t('quit.armed');
       quitTimer = setTimeout(disarmQuit, 4000);
       return;
     }
     clearTimeout(quitTimer);
     quitBtn.disabled = true;
-    quitBtn.textContent = 'Выключаю…';
+    quitBtn.textContent = t('quit.busy');
     log('quit: пользователь вышел из приложения');
     stopScan();
     call('quitApp');
   };
 
+  /* ── смена языка интерфейса ─────────────────────────────────────────────── */
+  function switchLang(next) {
+    if (next === L) return;
+    var ok = call('setUiLang', next);
+    log('язык интерфейса: ' + next + ' -> ' + ok);
+    location.reload();
+  }
+
+  document.getElementById('langRu').onclick = function () { switchLang('ru'); };
+  document.getElementById('langEn').onclick = function () { switchLang('en'); };
+
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') stopScan();
   });
-
-  render();
-  log('экран серверов готов');
 
   /**
    * Состояние рантайма из MainActivity. Экран сам никуда не уводит: он показывает
@@ -585,15 +751,19 @@
     var text = (state && state.message) || '';
     if (name === 'READY') {
       el.className = 'runtime ok';
-      el.textContent = text ? 'Сервер готов · ' + text : 'Сервер готов';
+      el.textContent = text ? t('runtime.readyWith', text) : t('runtime.ready');
     } else if (name === 'FAILED') {
       el.className = 'runtime err';
-      el.textContent = 'Не удалось подключиться' + (text ? ': ' + text : '');
+      el.textContent = t('runtime.failed') + (text ? ': ' + text : '');
     } else {
       el.className = 'runtime';
-      el.textContent = text || 'Подключаюсь к серверу…';
+      el.textContent = text || t('runtime.connecting');
     }
   };
+
+  applyLang();
+  render();
+  log('экран серверов готов: язык ' + L);
 
   var initState = call('getState');
   if (initState) window.ocmServersState({ state: String(initState), message: '' });
