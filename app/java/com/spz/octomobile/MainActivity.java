@@ -703,9 +703,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             java.io.InputStream in = getAssets().open(name);
             String mime = name.endsWith(".css") ? "text/css"
                     : name.endsWith(".js") ? "application/javascript"
+                    : name.endsWith(".png") ? "image/png"
                     : "text/html";
             Log.i(TAG, "asset: " + name + " -> " + SERVERS_HOST);
-            return new android.webkit.WebResourceResponse(mime, "UTF-8", in);
+            // У картинки кодировку не указываем: WebResourceResponse ждёт её только для текста.
+            return new android.webkit.WebResourceResponse(mime, mime.startsWith("image/") ? null : "UTF-8", in);
         } catch (Exception e) {
             Log.w(TAG, "asset не найден: " + name);
             return null;

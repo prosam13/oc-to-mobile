@@ -495,7 +495,8 @@ public class RuntimeService extends Service {
                 : new Notification.Builder(this);
         return b.setContentTitle("OC to mobile")
                 .setContentText(text)
-                .setSmallIcon(R.drawable.ic_stat_oc)
+                .setSmallIcon(R.drawable.ic_stat_logo)
+                .setLargeIcon(Notify.largeIcon(this))
                 .setOngoing(true)
                 .setContentIntent(pi)
                 .build();
