@@ -38,8 +38,6 @@
 
 **Предупреждение при установке.** Android может сообщить, что приложение «создано для более ранней версии Android», или что оно из неизвестного источника. Это ожидаемо: приложение не распространяется через Google Play. Выбирайте «Всё равно установить».
 
-**Если ставите поверх очень старой версии**, Android может потребовать сначала удалить приложение. Удаление стирает данные приложения — настройки opencode и сессии. Сохраните нужное заранее.
-
 ### Известные ограничения
 
 - **Только телефоны на arm64.** На устройствах с другим процессором приложение не запустится.
@@ -85,8 +83,6 @@ If opencode is already running on your computer, you can connect the app to it a
 The first launch takes up to a minute; after that everything opens instantly.
 
 **Installation warning.** Android may say the app "was built for an older version of Android", or that it comes from an unknown source. This is expected: the app is not distributed through Google Play. Choose "Install anyway".
-
-**Upgrading from a very old version** may require uninstalling the app first. Uninstalling erases app data — opencode settings and sessions. Back up anything you need beforehand.
 
 ### Known limitations
 
