@@ -1,4 +1,28 @@
-# App sources
+# App sources / Исходники приложения
+
+**[Русский](#русский) · [English](#english)**
+
+---
+
+## Русский
+
+Что где лежит в `app/`.
+
+| Путь | Содержимое |
+|---|---|
+| `AndroidManifest.xml` | Активности, foreground-сервис, приёмник уведомлений о разрешениях |
+| `java/com/spz/octomobile/` | Хост WebView, JS-мост (`OCMobile`), уведомления, профили серверов, правки перевода |
+| `java/com/spz/octomobile/runtime/` | Распаковка рантайма, процесс сервера, выбор порта, поток событий, обновления |
+| `java/com/spz/octomobile/ui/` | Выбор папки |
+| `assets/servers.html` | Стартовый экран: профили серверов, подключение, сканирование QR |
+| `assets/autoconnect.js`, `projectpick.js`, `projects_seed.js` | Внедряются в веб-интерфейс opencode |
+| `assets/notifyshim.js` | Веб-уведомления → уведомления Android |
+| `assets/i18n_ru_patch.json`, `i18n_ru_override.json` | Патч русского перевода и принудительные переопределения |
+| `res/` | Разметка, иконки, строки, стили |
+
+---
+
+## English
 
 What lives where in `app/`.
 
