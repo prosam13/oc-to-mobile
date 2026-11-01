@@ -120,7 +120,11 @@ public final class Notify {
                 .setAutoCancel(true)
                 .setOngoing(false)
                 .setContentIntent(contentPi)
-                .setDeleteIntent(deletePi);
+                .setDeleteIntent(deletePi)
+                // Своя группа на каждое уведомление: иначе Android сам сваливает
+                // 4+ уведомления приложения в одну стопку, и разные ответы агента
+                // выглядят как одно сообщение.
+                .setGroup("ocm." + key);
 
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
