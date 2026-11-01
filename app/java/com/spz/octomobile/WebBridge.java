@@ -305,6 +305,15 @@ public class WebBridge {
     }
 
     /**
+     * Локальный ли сейчас активный профиль. Верхнее меню показывает «Обновить»
+     * только внешнему серверу: у локального изменения и так приходят событиями.
+     */
+    @JavascriptInterface
+    public boolean isLocalServer() {
+        return ServerStore.isLocalActive(activity);
+    }
+
+    /**
      * На Android 13+ приложение с targetSdk 28 не получает POST_NOTIFICATIONS автоматически,
      * поэтому уведомления о запросах прав молча теряются. Проверяем и предлагаем настроить.
      */

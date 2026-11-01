@@ -52,6 +52,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private String autoconnectJs = null;
     private String projectPickJs = null;
     private String notifyShimJs = null;
+    /** assets/topmenu.js: язычок вверху и выдвижное меню оболочки. */
+    private String topMenuJs = null;
     /** Идентификатор уведомления из тапа по системному уведомлению ждёт загрузки UI. */
     private String pendingNotifyClick = null;
     /** Страница UI opencode загружена — можно отдавать ей события. */
@@ -629,6 +631,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     injectProjectPick();
                 }
                 injectNotifyShim();
+                injectTopMenu();
                 serverPageLoaded = true;
                 deliverNotifyClick();
                 view.evaluateJavascript(
@@ -1215,6 +1218,28 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
         }
         web.evaluateJavascript(notifyShimJs, null);
+    }
+
+    /**
+     * Подключает assets/topmenu.js: язычок вверху по центру и выдвижное меню
+     * («На стартовую страницу», у внешнего сервера ещё «Обновить»).
+     */
+    private void injectTopMenu() {
+        if (topMenuJs == null) {
+            try (java.io.InputStream in = getAssets().open("topmenu.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                topMenuJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "menu: нет ассета topmenu.js: " + e);
+                return;
+            }
+        }
+        web.evaluateJavascript(topMenuJs, null);
     }
 
     /** Тап по системному уведомлению: отдаём клик в UI (переход на нужную сессию). */
