@@ -19,7 +19,7 @@
 - **Показывать терминал** — можно запускать команды вручную.
 - **Работать с файлами телефона** — вы сами выбираете рабочую папку, включая общую память устройства.
 - **Подключаться к opencode на компьютере** — если там запущен сервер, добавьте его на стартовом экране и работайте с теми же сессиями.
-- **Русскоязычный интерфейс** — все меню и подписи в приложении и в самом opencode на русском языке.
+- **Два языка интерфейса** — русский и английский: язык подхватывается из системы, а на стартовом экране есть переключатель RU / EN.
 
 ### Установка
 
@@ -65,7 +65,7 @@ If opencode is already running on your computer, you can connect the app to it a
 - **Gives you a terminal** — run commands yourself when you need to.
 - **Works with your phone's files** — you choose the working folder, including shared storage.
 - **Connects to opencode on your computer** — add the server on the start screen and work with the same sessions.
-- **Speaks your language** — the interface is fully localised in Russian as well.
+- **Two interface languages** — Russian and English: the language follows your system, and there is an RU / EN switch on the start screen.
 
 ### Installation
 
