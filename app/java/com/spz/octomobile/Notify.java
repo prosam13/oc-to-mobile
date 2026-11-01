@@ -6,8 +6,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
@@ -99,8 +97,7 @@ public final class Notify {
         b.setContentTitle(t)
                 .setContentText(text("", body))
                 .setStyle(new Notification.BigTextStyle().bigText(text("", body)))
-                .setSmallIcon(R.drawable.ic_stat_logo)
-                .setLargeIcon(largeIcon(c))
+                .setSmallIcon(R.drawable.ic_stat_oc)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setAutoCancel(true)
@@ -112,20 +109,6 @@ public final class Notify {
         if (nm != null) {
             nm.notify(idOf(key), b.build());
             Log.i(TAG, "message notification: id=" + key + " title=" + t);
-        }
-    }
-
-    /**
-     * Иконка приложения для шторки: в строке состояния Android рисует только
-     * белый трафарет ({@code ic_stat_logo}), а в самом уведомлении можно
-     * показать настоящий логотип.
-     */
-    static Bitmap largeIcon(Context c) {
-        try {
-            return BitmapFactory.decodeResource(c.getResources(), R.mipmap.ic_launcher);
-        } catch (Throwable t) {
-            Log.w(TAG, "notify: иконка приложения не прочитана: " + t);
-            return null;
         }
     }
 
@@ -181,8 +164,7 @@ public final class Notify {
         b.setContentTitle("Агент просит разрешение")
                 .setContentText(text(action, detail))
                 .setStyle(new Notification.BigTextStyle().bigText(text(action, detail)))
-                .setSmallIcon(R.drawable.ic_stat_logo)
-                .setLargeIcon(largeIcon(c))
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setAutoCancel(false)
