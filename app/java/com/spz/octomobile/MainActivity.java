@@ -37,6 +37,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private static final String SERVERS_HOST = "ocm.local";
     /** Путь скрипта подстановки проектов (отдаётся перехватом на origin сервера). */
     private static final String SEED_PATH = "/__ocm/projects_seed.js";
+    /** Путь стиля, скрывающего экран подключения веб-UI до автозаполнения. */
+    private static final String GATE_CSS_PATH = "/__ocm/gate_hide.css";
     private static final int REQ_PICK_FOLDER = 1001;
     private static final int REQ_STORAGE_PERMISSION = 1002;
     private static final int REQ_FILE_CHOOSER = 1003;
@@ -571,6 +573,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 if (doc != null) {
                     return doc;
                 }
+                android.webkit.WebResourceResponse gate = interceptGateCss(uri);
+                if (gate != null) {
+                    return gate;
+                }
                 android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
                 return seed != null ? seed : interceptRussianChunk(uri);
             }
@@ -586,6 +592,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 android.webkit.WebResourceResponse document = interceptMainDocument(uri, request.isForMainFrame());
                 if (document != null) {
                     return document;
+                }
+                android.webkit.WebResourceResponse gate = interceptGateCss(uri);
+                if (gate != null) {
+                    return gate;
                 }
                 android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
                 return seed != null ? seed : interceptRussianChunk(uri);
@@ -771,18 +781,27 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         if (!trimSlash(active).equalsIgnoreCase(trimSlash(target))) {
             return null;
         }
-        if (seedBody() == null) {
-            Log.i(TAG, "projects seed: список пуст, внедрение не нужно");
-            return null;
-        }
         String html = com.spz.octomobile.runtime.HttpProbe.get(uri.toString(), serverPassword());
         if (html == null || html.isEmpty()) {
             Log.w(TAG, "projects seed: главный документ не получен, отдаём как есть");
             return null;
         }
-        // Внешний same-origin скрипт, а не inline: сервер отдаёт
-        // Content-Security-Policy script-src 'self', и inline-код браузер отклоняет.
-        String tag = "<script src=\"" + SEED_PATH + "\"></script>";
+        // Внешние same-origin файлы, а не inline: сервер отдаёт
+        // Content-Security-Policy script-src/style-src 'self', и inline-код браузер отклоняет.
+        //
+        // Стиль идёт первым и добавляется всегда: он скрывает экран подключения opencode
+        // ещё до первой отрисовки, иначе форма «Connect to server» мелькает, пока
+        // autoconnect.js заполняет поля. Снимает стиль сам autoconnect.js (успех/отказ).
+        StringBuilder extra = new StringBuilder();
+        extra.append("<link id=\"__ocm_gate_css\" rel=\"stylesheet\" href=\"")
+                .append(GATE_CSS_PATH).append("\">");
+        boolean seed = seedBody() != null;
+        if (seed) {
+            extra.append("<script src=\"").append(SEED_PATH).append("\"></script>");
+        } else {
+            Log.i(TAG, "projects seed: список пуст, внедрение не нужно");
+        }
+        String tag = extra.toString();
         String out;
         int head = html.indexOf("<head");
         int close = head >= 0 ? html.indexOf('>', head) : -1;
@@ -791,8 +810,26 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         } else {
             out = tag + html;
         }
-        Log.i(TAG, "projects seed: подключён в " + trimSlash(target));
+        Log.i(TAG, "внедрение в " + trimSlash(target) + ": гейт"
+                + (seed ? " + список проектов" : ""));
         return response("text/html", out.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Стиль, скрывающий экран подключения («Connect to server») до автозаполнения.
+     *
+     * <p>На первом запуске в хранилище веб-UI ещё нет сервера, поэтому opencode
+     * показывает форму с адресом и паролем. Приложение знает их и подставляет само
+     * ({@code assets/autoconnect.js}), но форма успевает отрисоваться и мелькнуть.
+     * Стиль прячет её с первой отрисовки; снимает его автозаполнение, когда
+     * подключение прошло или когда стало ясно, что автозаполнение не удалось.
+     */
+    private android.webkit.WebResourceResponse interceptGateCss(Uri uri) {
+        if (uri == null || !GATE_CSS_PATH.equals(uri.getPath())) {
+            return null;
+        }
+        String css = "[data-component=connect-server]{visibility:hidden!important}";
+        return response("text/css", css.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /**

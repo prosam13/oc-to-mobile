@@ -21,9 +21,16 @@ public class PermissionReceiver extends BroadcastReceiver {
 
     private static final String TAG = "OCMobile";
 
+    /** Пауза перед убийством процесса: сервис должен успеть остановить opencode. */
+    private static final long QUIT_DELAY_MS = 2500L;
+
     @Override
     public void onReceive(Context context, Intent intent) {
         Log.i(TAG, "permission receiver: intent=" + intent);
+        if (Notify.ACTION_QUIT.equals(intent.getAction())) {
+            quit(context);
+            return;
+        }
         if (Notify.ACTION_CLOSED.equals(intent.getAction())) {
             // Уведомление смахнули в шторке: явный intent пришёл только нам —
             // переиздаём без компонента, чтобы его поймал получатель в MainActivity
@@ -82,6 +89,54 @@ public class PermissionReceiver extends BroadcastReceiver {
                         + " session=" + sessionId + " -> HTTP " + code);
             }
         }, "ocm-perm-reply").start();
+    }
+
+    /**
+     * Кнопка «Закрыть» в постоянном уведомлении: полностью выгружаем приложение из памяти —
+     * то же, что кнопка «Выйти» на стартовом экране.
+     *
+     * <p>Просто убить процесс нельзя: opencode живёт в дочернем процессе, и если не дать
+     * {@link RuntimeService} остановить его в {@code onDestroy}, сервер останется висеть
+     * сиротой и будет держать порт. Поэтому порядок такой: снимаем постоянное уведомление,
+     * убираем задачу из «недавних», гасим сервис (он останавливает сервер, до 1.5 с)
+     * и лишь затем добиваем свой процесс.
+     */
+    private static void quit(Context context) {
+        final Context app = context.getApplicationContext();
+        Log.i(TAG, "quit из уведомления: остановка сервера и выход");
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(RuntimeService.NOTIFICATION_ID);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "quit: уведомление не снято: " + t);
+        }
+        try {
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                for (android.app.ActivityManager.AppTask task : am.getAppTasks()) {
+                    task.finishAndRemoveTask();
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "quit: задача не убрана из недавних: " + t);
+        }
+        try {
+            RuntimeService.stop(app);
+        } catch (Throwable t) {
+            Log.w(TAG, "quit: не удалось остановить сервис: " + t);
+        }
+        // Запас на остановку сервера в RuntimeService.onDestroy (там ожидание до 1.5 с).
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                Log.i(TAG, "quit: процесс завершён");
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        }, QUIT_DELAY_MS);
     }
 
     /** Локальные адреса, на которые валиден пароль рантайма (PREF_SERVER_PASS / SessionStore). */

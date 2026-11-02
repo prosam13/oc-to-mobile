@@ -19,12 +19,22 @@ public final class Notify {
 
     public static final String TAG = "OCMobile";
 
-    public static final String CHANNEL_RUNTIME = "runtime";
+    /**
+     * Канал постоянного уведомления о работе сервера. Идентификатор с суффиксом:
+     * у старого «runtime» на устройстве пользователь поднял важность до высокой,
+     * а важность канала приложение изменить не может — только создать новый.
+     */
+    public static final String CHANNEL_RUNTIME = "runtime2";
     public static final String CHANNEL_PERMISSIONS = "permissions";
     public static final String CHANNEL_MESSAGES = "messages";
 
     public static final String ACTION_DECISION = "com.spz.octomobile.DECISION";
     public static final String ACTION_CLOSED = "com.spz.octomobile.NOTIFY_CLOSED";
+    /**
+     * Кнопка «Закрыть» в постоянном уведомлении рантайма: гасит сервер и выгружает
+     * приложение из памяти — то же, что кнопка «Выйти» на стартовом экране.
+     */
+    public static final String ACTION_QUIT = "com.spz.octomobile.QUIT";
     public static final String EXTRA_DECISION = "decision";   // once|always|reject
     public static final String EXTRA_SESSION = "sessionID";
     public static final String EXTRA_REQUEST = "requestID";
@@ -55,6 +65,12 @@ public final class Notify {
         NotificationChannel rt = new NotificationChannel(CHANNEL_RUNTIME,
                 UiText.get(c, "ch.runtime.title"), NotificationManager.IMPORTANCE_LOW);
         rt.setDescription(UiText.get(c, "ch.runtime.desc"));
+        // Постоянное уведомление о работе сервера не должно привлекать внимание:
+        // ни звука, ни вибрации, ни значка-точки. Пересоздание канала с другой
+        // важностью делает RuntimeService.createChannel().
+        rt.setSound(null, null);
+        rt.enableVibration(false);
+        rt.setShowBadge(false);
         nm.createNotificationChannel(rt);
         NotificationChannel msg = new NotificationChannel(CHANNEL_MESSAGES,
                 UiText.get(c, "ch.msg.title"), NotificationManager.IMPORTANCE_HIGH);

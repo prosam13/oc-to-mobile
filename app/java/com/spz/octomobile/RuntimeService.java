@@ -36,8 +36,17 @@ import java.util.concurrent.TimeUnit;
 public class RuntimeService extends Service {
 
     private static final String TAG = "OCMobile";
-    private static final String CHANNEL_ID = "runtime";
-    private static final int NOTIFICATION_ID = 1;
+    /**
+     * Канал постоянного уведомления. Суффикс обязателен: у старого «runtime»
+     * пользователь в системных настройках поднял важность, а приложение важность
+     * существующего канала изменить не может (даже пересоздание восстанавливает
+     * выбор пользователя). Новый id — единственный способ вернуть тихий режим.
+     */
+    private static final String CHANNEL_ID = "runtime2";
+    /** Канал прежних версий: удаляем, чтобы не висел в настройках. */
+    private static final String CHANNEL_ID_LEGACY = "runtime";
+    /** Id постоянного уведомления; снимается при выходе из приложения. */
+    static final int NOTIFICATION_ID = 1;
 
     private static final String ACTION_START = "com.spz.octomobile.action.START";
     private static final String ACTION_STOP = "com.spz.octomobile.action.STOP";
@@ -480,8 +489,26 @@ public class RuntimeService extends Service {
             return;
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
+        // Важность канала после создания меняет только пользователь, приложению
+        // это запрещено. Если канал остался от старой версии с более высокой
+        // важностью, уведомление «Запуск сервера…» всплывает поверх экрана и
+        // разворачивается — удаляем и создаём заново уже тихим.
+        NotificationChannel old = nm.getNotificationChannel(CHANNEL_ID);
+        if (old != null && old.getImportance() > NotificationManager.IMPORTANCE_LOW) {
+            Log.i(TAG, "канал " + CHANNEL_ID + ": важность " + old.getImportance() + " -> LOW, пересоздаю");
+            nm.deleteNotificationChannel(CHANNEL_ID);
+        }
+        if (nm.getNotificationChannel(CHANNEL_ID_LEGACY) != null) {
+            Log.i(TAG, "канал " + CHANNEL_ID_LEGACY + " больше не используется, удаляю");
+            nm.deleteNotificationChannel(CHANNEL_ID_LEGACY);
+        }
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID, UiText.get(this, "ch.runtime.title"), NotificationManager.IMPORTANCE_LOW);
         ch.setDescription(UiText.get(this, "ch.runtime.desc"));
+        // Постоянное уведомление о работе сервера — только строка в шторке:
+        // без звука, вибрации и всплывания поверх приложения.
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }
 
@@ -491,15 +518,42 @@ public class RuntimeService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        // Кнопка «Закрыть»: останавливает сервер и выгружает приложение из памяти.
+        // Обработчик — PermissionReceiver (тот же приёмник, что и у кнопок разрешений).
+        Intent quit = new Intent(this, PermissionReceiver.class)
+                .setAction(Notify.ACTION_QUIT)
+                .setData(android.net.Uri.parse("ocm://quit"));
+        PendingIntent quitPi = PendingIntent.getBroadcast(this, 0, quit,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        return b.setContentTitle("OC to mobile")
+        b.setContentTitle("OC to mobile")
                 .setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_oc)
                 .setOngoing(true)
                 .setContentIntent(pi)
-                .build();
+                // Обновления текста (подготовка → запуск → готов) не должны
+                // привлекать внимание повторно: только тихая замена строки.
+                .setOnlyAlertOnce(true);
+        if (Build.VERSION.SDK_INT >= 26) {
+            // Даже если у канала осталась высокая важность, звук и вибрацию
+            // конкретного уведомления это отключает (setSilent есть только
+            // в NotificationCompat, здесь — через defaults/sound/vibrate).
+            b.setDefaults(0);
+            b.setSound(null);
+            b.setVibrate(null);
+        } else {
+            b.setPriority(Notification.PRIORITY_LOW);
+            b.setDefaults(0);
+        }
+        // Своя иконка приложения: framework-ресурс в Action на новых версиях
+        // SystemUI может не отрисоваться, и кнопка пропадёт из шторки.
+        b.addAction(new Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_close),
+                UiText.get(this, "rt.quit"), quitPi).build());
+        return b.build();
     }
 
     @Override

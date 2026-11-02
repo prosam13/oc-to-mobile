@@ -106,6 +106,10 @@ public final class UiText {
                 return en ? "Connecting to the server…" : "Подключаюсь к серверу…";
             case "rt.running":
                 return en ? "Running in the background" : "Работает в фоне";
+            case "rt.quit":
+                // В шторке кнопка одна, и по ней гаснет и сервер, и приложение целиком —
+                // поэтому подпись говорит об этом прямо, а не просто «Закрыть».
+                return en ? "Stop and close" : "Остановить и закрыть";
             case "rt.timeout":
                 return en
                         ? "The server did not start within {0} s.\n\nLog ({1}):\n{2}"

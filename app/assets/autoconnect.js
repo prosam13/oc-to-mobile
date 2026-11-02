@@ -37,6 +37,18 @@
         return document.querySelector(GATE);
     }
 
+    /*
+     * Снимает стиль, который прячет гейт (внедряется приложением в главный документ).
+     * Зовём, когда подключение прошло или когда автозаполнение не удалось: иначе
+     * пользователь остался бы с пустым экраном вместо формы.
+     */
+    function showGate() {
+        var css = document.getElementById('__ocm_gate_css');
+        if (css && css.parentNode) {
+            css.parentNode.removeChild(css);
+        }
+    }
+
     function findButton(re) {
         var nodes = document.querySelectorAll('button, [role=button], a');
         for (var i = 0; i < nodes.length; i++) {
@@ -102,12 +114,17 @@
     }
 
     (async function () {
+        // Страховка: если автозаполнение почему-то зависло, форму всё равно показываем —
+        // иначе пользователь останется с пустым экраном (гейт спрятан стилем).
+        var safety = setTimeout(showGate, 12000);
         // Экран подключения рендерится асинхронно: ждём его до 10 с.
         for (var i = 0; i < 20 && !gate(); i++) {
             await sleep(500);
         }
         if (!gate()) {
             log('gate not found, already connected');
+            showGate();
+            clearTimeout(safety);
             return;
         }
         for (var attempt = 0; attempt < 3; attempt++) {
@@ -121,12 +138,16 @@
                 await sleep(500);
                 if (!gate()) {
                     log('connected');
+                    showGate();
+                    clearTimeout(safety);
                     return;
                 }
             }
             log('still on gate, error=' + errorText());
         }
         log('gave up');
+        showGate();
+        clearTimeout(safety);
     })();
 
     return 'started';
