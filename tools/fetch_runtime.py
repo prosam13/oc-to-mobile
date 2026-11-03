@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOWNLOADS = ROOT / "_work" / "downloads"
-STAGE0 = ROOT / "_work" / "stage0" / "extracted" / "data" / "data" / "com.termux" / "files" / "usr"
+STAGE0 = ROOT.resolve().parent / "stage0" / "extracted" / "data" / "data" / "com.termux" / "files" / "usr"
 OUT = ROOT / "app" / "assets" / "runtime"
 
 BOOTSTRAP_URL = "https://github.com/termux/termux-packages/releases/latest/download/bootstrap-aarch64.zip"
@@ -352,7 +352,7 @@ def main() -> None:
                 "libtalloc": deb_paths["libtalloc"][2] or deb_paths["libtalloc"][1],
                 "libandroid-shmem": deb_paths["libandroid-shmem"][2] or deb_paths["libandroid-shmem"][1],
             },
-            "server": {"version": "2.1.4", "origin": "Hope2333/opencode-termux Push261026"},
+            "server": {"version": "2.2.5-2", "origin": "Hope2333/opencode-termux Push261104"},
         },
         "files": files,
     }

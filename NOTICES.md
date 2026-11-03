@@ -11,10 +11,10 @@ OC to mobile не содержит собственного сервера и н
 
 | Компонент | Файл в payload | Версия | Лицензия | Источник |
 |---|---|---|---|---|
-| opencode (сервер + агент) | `server/opencode` | 2.1.4 | MIT | `Hope2333/opencode-termux`, релиз `Push261026` (сборка opencode под Android/bionic) |
+| opencode (сервер + агент) | `server/opencode` | 2.2.5-2 | MIT | `Hope2333/opencode-termux`, релиз `Push261104` (сборка opencode под Android/bionic) |
 | crhandler (шим `close_range`) | `server/libopencode-crhandler.so` | из того же пакета | MIT | там же |
-| Termux bootstrap (userland) | `bootstrap.zip` | `bootstrap-2026.10.25-r1+apt.android-7` | набор лицензий, см. ниже | `termux/termux-packages` |
-| proot | `bin/proot`, `libexec/proot/loader`, `libexec/proot/loader32` | 5.1.107.101 | GPL-2.0 | пакет `proot` из `packages.termux.dev` (`termux/proot`) |
+| Termux bootstrap (userland) | `bootstrap.zip` | `bootstrap-2026.11.01-r1+apt.android-7` | набор лицензий, см. ниже | `termux/termux-packages` |
+| proot | `bin/proot`, `libexec/proot/loader`, `libexec/proot/loader32` | 5.1.107.102 | GPL-2.0 | пакет `proot` из `packages.termux.dev` (`termux/proot`) |
 | talloc | `lib/libtalloc.so.2` | 2.5.0 | LGPL-3.0-or-later | пакет `libtalloc` из `packages.termux.dev` (`termux/libtalloc`) |
 | libandroid-shmem | `lib/libandroid-shmem.so` | 0.7 | BSD-3-Clause | пакет `libandroid-shmem` из `packages.termux.dev` (`termux/libandroid-shmem`) |
 | librust_pty (bun-pty, bionic) | `lib/librust_pty_arm64.so` | graft из PR #40, sha256 `58aeeb46…1c2d` | MIT | `TanakaLun/opencode-termux`, PR «fix(pty): graft bionic librust_pty», сборка `tools/bun-pty-embed/build-embed.sh` |
