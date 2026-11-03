@@ -119,6 +119,12 @@ public final class UiText {
                 return en ? "No access" : "Нет доступа";
             case "folder.count":
                 return en ? "Folders: {0}" : "Папок: {0}";
+            case "pick.failed":
+                // Сервер может работать от другого пользователя и не видеть каталог
+                // (например, чужая папка на карте памяти) — тогда проекта не будет.
+                return en
+                        ? "The server cannot read this folder"
+                        : "Сервер не может прочитать эту папку";
             // Экран серверов.
             case "main.loadError":
                 return en ? "Load failed: {0}" : "Ошибка загрузки: {0}";

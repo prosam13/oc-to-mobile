@@ -3,11 +3,12 @@
  *
  * Родной диалог «Открыть проект» листает файловую систему от HOME сервера
  * (/data/user/0/com.spz.octomobile/files/home) и не показывает /storage/emulated/0.
- * Скрипт даёт два механизма:
- *   1) перехват тапа по пункту меню «Добавить проект» — вместо родного диалога
- *      открывается наш FolderPickerActivity (виден и /storage/emulated/0);
- *   2) window.ocmPickProject(path) — программно открыть диалог, подставить путь
- *      и подтвердить выбор (вызывается после возврата из нашего пикера).
+ * Поэтому любой тап по «Добавить проект» подменяется нашим FolderPickerActivity,
+ * а выбранный путь Java отправляет прямо на локальный сервер (projectPick/openProject).
+ *
+ * Скрипт подключается из <head> главного документа (transparent через
+ * shouldInterceptRequest), поэтому работает с первого же нажатия — инъекция
+ * из onPageFinished успевала только ко второму тапу, и первый уходил в родной диалог.
  */
 (function () {
     if (window.__ocmProjectPick) return;
@@ -51,7 +52,7 @@
     /*
      * Подписи родного интерфейса opencode зависят от его языка, поэтому ищем
      * любой из вариантов: русский и английский. Иначе перехват работал бы
-     * только при русской локали opencode.
+     * только при одной локали opencode.
      */
     var LBL = {
         dialog: ['Открыть проект', 'Open project'],
@@ -59,6 +60,15 @@
         all: ['Все проекты', 'All projects'],
         confirm: ['Выбрать папку', 'Select folder', 'Choose folder']
     };
+
+    /*
+     * Стабильные атрибуты актуального UI (файл index-*.js):
+     * 'home-add-project' — кнопка-иконка в шапке (подписи в тексте нет),
+     * 'home-add-project-row' — пункт в выпадающем списке проектов.
+     * По ним перехват не зависит ни от языка, ни от разметки подписи.
+     */
+    var ADD_SELECTOR = '[data-action="home-add-project"],[data-action="home-add-project-row"]';
+    var DROPDOWN_SELECTOR = '[data-component="home-projects-dropdown"]';
 
     function hasLabel(text, list) {
         for (var i = 0; i < list.length; i++) {
@@ -137,9 +147,19 @@
         return countLeaves(LBL.add) > 0;
     }
 
+    /** Клик по пункту «Добавить проект» — сначала по атрибуту, потом по подписи. */
+    function clickAdd() {
+        var el = document.querySelector(ADD_SELECTOR);
+        if (el) {
+            el.click();
+            return true;
+        }
+        return clickAny(LBL.add);
+    }
+
     async function openDialog() {
         if (dialog()) return true;
-        var dd = document.querySelector('[data-component="home-projects-dropdown"]');
+        var dd = document.querySelector(DROPDOWN_SELECTOR);
         if (dd) {
             if (!menuOpen(dd)) dd.click();
         } else if (!clickAny(LBL.all)) {
@@ -147,13 +167,13 @@
             return false;
         }
         await sleep(450);
-        if (!clickAny(LBL.add)) {
+        if (!clickAdd()) {
             // Меню могло быть закрыто кликом — пробуем ещё раз.
             if (dd) {
                 if (!menuOpen(dd)) dd.click();
                 await sleep(450);
             }
-            if (!clickAny(LBL.add)) {
+            if (!clickAdd()) {
                 log('нет пункта «Добавить проект»');
                 return false;
             }
@@ -166,7 +186,11 @@
         return false;
     }
 
-    /** Выбрать папку проекта в UI opencode. Возвращает статус строкой. */
+    /**
+     * Выбрать папку проекта в UI opencode. Возвращает статус строкой.
+     * Резервный путь: основной механизм — Java добавляет проект через API сервера
+     * и перезагружает страницу.
+     */
     window.ocmPickProject = async function (path) {
         if (!path) return 'no-path';
         pending = false;
@@ -201,45 +225,105 @@
     /** Нативный пикер уже вызван, ждём результат. */
     var pending = false;
 
-    /** Пункт меню «Добавить проект», в который пришёлся клик. */
+    /** Элемент «Добавить проект», в который (или внутрь которого) пришёлся клик. */
     function addProjectHit(target) {
+        if (!target || !target.closest) return null;
+        var el = target.closest(ADD_SELECTOR);
+        if (el) return el;
         var els = [];
         for (var k = 0; k < LBL.add.length; k++) {
             els = els.concat(leaves(LBL.add[k]));
         }
         for (var i = 0; i < els.length; i++) {
-            if (els[i] === target || (target && els[i].contains(target))) return els[i];
+            if (els[i] === target || els[i].contains(target)) return els[i];
         }
         return null;
     }
 
-    // Вместо родного диалога opencode открываем свой пикер: он умеет
-    // /storage/emulated/0 и Storage Access Framework.
-    document.addEventListener('click', function (ev) {
-        if (bypass) return;
-        // Быстрый отсев: подпись пункта длиннее одного слова, поэтому
-        // проверяем текст цели, а не сканируем весь документ.
-        if (!hasLabel(String((ev.target && ev.target.textContent) || ''), LBL.add)) return;
-        if (!addProjectHit(ev.target)) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        ev.stopImmediatePropagation();
+    function startPick(source) {
         if (pending) return;
         pending = true;
         // Страховка, если активность закрылась не через onActivityResult.
-        setTimeout(function () { pending = false; }, 20000);
-        log('пункт «Добавить проект» -> нативный выбор папки');
+        setTimeout(function () { pending = false; }, 60000);
+        log('«Добавить проект» (' + source + ') -> нативный выбор папки');
         try {
             OCMobile.pickFolder();
         } catch (e) {
             pending = false;
             log('pickFolder error ' + e);
         }
+    }
+
+    // Вместо родного диалога opencode открываем свой пикер: он умеет
+    // /storage/emulated/0 и Storage Access Framework.
+    document.addEventListener('click', function (ev) {
+        if (bypass) return;
+        var hit = addProjectHit(ev.target);
+        if (!hit) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        startPick(hit.getAttribute('data-action') || 'label');
     }, true);
 
-    /** Возврат из пикера: путь обрабатывает Java (projectPick), здесь — отмена. */
+    // Страховка от программных кликов (element.click() без события pointerdown,
+    // реактовские обработчики на mousedown, тач-жесты) — перехватываем и это.
+    ['pointerdown', 'mousedown', 'touchstart'].forEach(function (type) {
+        document.addEventListener(type, function (ev) {
+            if (bypass) return;
+            if (!addProjectHit(ev.target)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            ev.stopImmediatePropagation();
+            startPick(type);
+        }, true);
+    });
+
+    /**
+     * Родной диалог всё же открылся (клик прошёл мимо перехвата, например из
+     * контекстного меню или по хоткею): подменяем его нашим пикером, чтобы
+     * пользователь не остался в диалоге с путём HOME сервера.
+     */
+    var watchedDialog = null;
+    var observer = null;
+
+    function onForeignDialog(node) {
+        if (bypass || pending) return;
+        if (node === watchedDialog) return;
+        watchedDialog = node;
+        log('родной диалог открыт без нашего перехвата -> закрываем');
+        hideDialog();
+        startPick('foreign-dialog');
+        // Дадим пользователю вернуться из пикера, затем снимем скрытие.
+        setTimeout(function () { showDialog(); watchedDialog = null; }, 4000);
+    }
+
+    function watchDialogs() {
+        if (observer || !document.body) return;
+        observer = new MutationObserver(function () {
+            if (bypass || pending) return;
+            var nodes = document.querySelectorAll('[data-component="dialog-v2"]');
+            for (var i = 0; i < nodes.length; i++) {
+                if (hasLabel(textOf(nodes[i]), LBL.dialog)) {
+                    onForeignDialog(nodes[i]);
+                    return;
+                }
+            }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.body) {
+        watchDialogs();
+    } else {
+        document.addEventListener('DOMContentLoaded', watchDialogs);
+    }
+
+    /** Возврат из пикера: путь добавляет Java (openProject), здесь — только сброс флага. */
     window.ocmOnFolderPicked = function (path) {
         pending = false;
+        watchedDialog = null;
+        showDialog();
         log(path ? 'picked ' + path : 'выбор отменён');
     };
 })();

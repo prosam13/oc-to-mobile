@@ -39,6 +39,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private static final String SEED_PATH = "/__ocm/projects_seed.js";
     /** Путь стиля, скрывающего экран подключения веб-UI до автозаполнения. */
     private static final String GATE_CSS_PATH = "/__ocm/gate_hide.css";
+    /**
+     * Путь перехватчика «Добавить проект». Отдаётся в шапке главного документа,
+     * поэтому работает с первого клика: evaluateJavascript из onPageFinished
+     * успевает слишком поздно, и первый клик уходил в родной диалог opencode.
+     */
+    private static final String PICK_PATH = "/__ocm/projectpick.js";
     private static final int REQ_PICK_FOLDER = 1001;
     private static final int REQ_STORAGE_PERMISSION = 1002;
     private static final int REQ_FILE_CHOOSER = 1003;
@@ -67,6 +73,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private android.content.BroadcastReceiver closedReceiver = null;
     /** Ждёт ответа системного выбора файла для <input type="file"> в UI. */
     private android.webkit.ValueCallback<Uri[]> fileChooserCallback = null;
+    /** Нажатие «Добавить проект» ждёт разрешения на хранилище — после выдачи открываем пикер. */
+    private boolean pendingPickRequest = false;
+    private String pendingPickTitle = null;
     /** Запрос камеры из WebView ждёт системного разрешения CAMERA. */
     private android.webkit.PermissionRequest pendingCameraRequest = null;
     /** Последнее состояние рантайма для веб-экрана; текст по умолчанию подставит сам экран. */
@@ -245,6 +254,8 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     public void pickFolder(String title) {
         runOnUiThread(() -> {
             if (!hasStoragePermission()) {
+                pendingPickRequest = true;
+                pendingPickTitle = title;
                 requestPermissions(
                         new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
                                 Manifest.permission.WRITE_EXTERNAL_STORAGE},
@@ -258,6 +269,45 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private boolean hasStoragePermission() {
         return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
                 == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** READ_EXTERNAL_STORAGE есть, а WRITE — нет (типично для Android 11+). */
+    private boolean hasWritePermission() {
+        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Просит доступ к файлам заранее, сразу после загрузки UI локального сервера:
+     * иначе первый тап по «Добавить проект» уходил на системный диалог разрешения,
+     * а наш пикер открывался только со второго нажатия.
+     *
+     * <p>Запрашиваем только недостающее и без WRITE на Android 11+, где система
+     * всё равно отвечает «отказано»: иначе диалог показывался бы каждый запуск.
+     * Результат нужен только для пикера — при отказе просто пробуем ещё раз по клику.
+     */
+    @android.annotation.SuppressLint("NewApi")
+    private void ensureStoragePermission() {
+        if (hasStoragePermission() && hasWritePermission()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!hasStoragePermission()) {
+                requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
+                        REQ_STORAGE_PERMISSION);
+            }
+            return;
+        }
+        java.util.ArrayList<String> need = new java.util.ArrayList<>();
+        if (!hasStoragePermission()) {
+            need.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+        if (!hasWritePermission()) {
+            need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        if (!need.isEmpty()) {
+            requestPermissions(need.toArray(new String[0]), REQ_STORAGE_PERMISSION);
+        }
     }
 
     private void openFolderPicker(String title) {
@@ -294,11 +344,20 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         if (requestCode != REQ_STORAGE_PERMISSION) {
             return;
         }
+        // Здесь только предварительный запрос (ensureStoragePermission при загрузке UI)
+        // или повторный запрос из pickFolder() — пикер открываем, только если его
+        // действительно ждёт нажатие пользователя.
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (granted) {
-            openFolderPicker(null);
-        } else {
+            if (pendingPickRequest) {
+                pendingPickRequest = false;
+                openFolderPicker(pendingPickTitle);
+            }
+            return;
+        }
+        if (pendingPickRequest) {
+            pendingPickRequest = false;
             Log.w(TAG, "нет разрешения на хранилище");
             deliverPickedFolder(null, false);
         }
@@ -399,17 +458,79 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     private void deliverPickedFolder(String path, boolean canWrite) {
-        String js = "window.ocmOnFolderPicked && window.ocmOnFolderPicked("
-                + (path == null ? "null" : quote(path)) + "," + canWrite + ")";
         Log.i(TAG, "picked folder: " + (path == null ? "<отменено>" : path) + " canWrite=" + canWrite);
-        if (web != null && path != null && !serversScreen) {
-            // В UI opencode своего обработчика нет — выбираем папку в его диалоге.
-            projectPick(path);
+        if (path == null || serversScreen || web == null) {
+            if (web != null) {
+                web.evaluateJavascript("window.ocmOnFolderPicked && window.ocmOnFolderPicked("
+                        + (path == null ? "null" : quote(path)) + "," + canWrite + ")", null);
+            }
             return;
         }
-        if (web != null) {
-            web.evaluateJavascript(js, null);
+        // Родной диалог opencode не эмулируем (эмуляция кликов в его внутренних
+        // компонентах ненадёжна): регистрируем проект через API сервера и
+        // перезагружаем интерфейс — проекты подставит projects_seed.js.
+        final String target = path;
+        new Thread(() -> openProject(target), "ocm-open-project").start();
+    }
+
+    /**
+     * Регистрирует каталог как проект на активном сервере и открывает его.
+     *
+     * <p>Порядок повторяет клиент opencode: {@code file.list} (проверяет, что
+     * каталог читается) → {@code location.get} (сервер заводит проект и отдаёт
+     * id). Затем список проектов из {@code GET /api/project} сохраняется в prefs
+     * (его подхватит {@link #seedBody()}) и WebView перезагружается — новый
+     * проект появится в меню и станет активным (ключ PREF_PENDING_PROJECT).
+     */
+    private void openProject(final String path) {
+        final String base = ServerStore.isLocalActive(this)
+                ? "http://127.0.0.1:" + getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                        .getInt(AppConfig.PREF_LAST_PORT, 0)
+                : ServerStore.activeUrl(this);
+        final String pass = serverPassword();
+        if (base == null || base.isEmpty() || pass == null || pass.isEmpty()) {
+            Log.w(TAG, "open project: нет активного сервера или пароля");
+            toastProjectFailed();
+            return;
         }
+        final String url = trimSlash(base);
+        if (!HttpProbe.canReadFolder(url, pass, path)) {
+            Log.w(TAG, "open project: каталог не читается сервером: " + path);
+            toastProjectFailed();
+            return;
+        }
+        final String projectId = HttpProbe.locationProjectId(url, pass, path);
+        if (projectId == null) {
+            Log.w(TAG, "open project: сервер не вернул проект для " + path);
+            toastProjectFailed();
+            return;
+        }
+        Log.i(TAG, "open project: " + path + " -> " + projectId);
+        getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE).edit()
+                .putString(AppConfig.PREF_PENDING_PROJECT, path)
+                .apply();
+        String json = HttpProbe.get(url + "/api/project", pass);
+        if (json != null && json.trim().startsWith("[")) {
+            getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE).edit()
+                    .putString(AppConfig.PREF_SERVER_PROJECTS, json)
+                    .apply();
+        }
+        runOnUiThread(() -> {
+            String current = lastLoadedUrl;
+            if (current == null || current.isEmpty()) {
+                current = ServerStore.activeUrl(MainActivity.this);
+            }
+            if (current == null || current.isEmpty()) {
+                Log.w(TAG, "open project: не known URL страницы, перезагрузка отменена");
+                return;
+            }
+            loadServer(current);
+        });
+    }
+
+    private void toastProjectFailed() {
+        runOnUiThread(() -> android.widget.Toast.makeText(this,
+                UiText.get(this, "pick.failed"), android.widget.Toast.LENGTH_LONG).show());
     }
 
     private void handleIntent(Intent intent) {
@@ -578,7 +699,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return gate;
                 }
                 android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
-                return seed != null ? seed : interceptRussianChunk(uri);
+                if (seed != null) {
+                    return seed;
+                }
+                android.webkit.WebResourceResponse pick = interceptPickScript(uri);
+                return pick != null ? pick : interceptRussianChunk(uri);
             }
 
             @Override
@@ -598,7 +723,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return gate;
                 }
                 android.webkit.WebResourceResponse seed = interceptSeedScript(uri);
-                return seed != null ? seed : interceptRussianChunk(uri);
+                if (seed != null) {
+                    return seed;
+                }
+                android.webkit.WebResourceResponse pick = interceptPickScript(uri);
+                return pick != null ? pick : interceptRussianChunk(uri);
             }
 
             @Override
@@ -639,6 +768,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 // наш FolderPicker показывает файлы телефона и подставил бы неверный путь.
                 if (ServerStore.isLocalActive(MainActivity.this)) {
                     injectProjectPick();
+                    ensureStoragePermission();
                 }
                 injectNotifyShim();
                 injectTopMenu();
@@ -795,6 +925,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         StringBuilder extra = new StringBuilder();
         extra.append("<link id=\"__ocm_gate_css\" rel=\"stylesheet\" href=\"")
                 .append(GATE_CSS_PATH).append("\">");
+        // Перехватчик «Добавить проект» — первым делом и всегда (в том числе у внешнего
+        // сервера): он срабатывает на capture-фазе и умеет полностью подменить родной
+        // диалог, поэтому не должен зависеть от инъекции по onPageFinished.
+        extra.append("<script src=\"").append(PICK_PATH).append("\"></script>");
         boolean seed = seedBody() != null;
         if (seed) {
             extra.append("<script src=\"").append(SEED_PATH).append("\"></script>");
@@ -810,7 +944,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         } else {
             out = tag + html;
         }
-        Log.i(TAG, "внедрение в " + trimSlash(target) + ": гейт"
+        Log.i(TAG, "внедрение в " + trimSlash(target) + ": гейт + перехват пикера"
                 + (seed ? " + список проектов" : ""));
         return response("text/html", out.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
@@ -847,6 +981,42 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         }
         Log.i(TAG, "projects seed: скрипт отдан (" + body.length() + " байт)");
         return response("application/javascript", body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Отдаёт перехватчик «Добавить проект» тем же origin, что и страница: CSP сервера
+     * запрещает inline-скрипты, внешний same-origin файл проходит. Скрипт подключается
+     * из шапки документа, поэтому его обработчик стоит до первой отрисовки UI.
+     */
+    private android.webkit.WebResourceResponse interceptPickScript(Uri uri) {
+        if (uri == null || !PICK_PATH.equals(uri.getPath())) {
+            return null;
+        }
+        String js = projectPickJs();
+        if (js == null) {
+            return response("application/javascript", "/* нет projectpick.js */"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return response("application/javascript", js.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** Читает assets/projectpick.js один раз за процесс. */
+    private String projectPickJs() {
+        if (projectPickJs == null) {
+            try (java.io.InputStream in = getAssets().open("projectpick.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                projectPickJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "projectpick: нет ассета projectpick.js: " + e);
+                return null;
+            }
+        }
+        return projectPickJs;
     }
 
     /** Ответ WebView без кеширования: список проектов меняется между запусками. */
@@ -917,8 +1087,21 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         if (empty == null || !empty.trim().startsWith("[")) {
             empty = "[]";
         }
+        // Каталог, только что добавленный пользователем через системный пикер:
+        // подстановка делает его активным и ставит первым в списке. Ключ
+        // одноразовый — читаем и сразу очищаем.
+        String pending = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                .getString(AppConfig.PREF_PENDING_PROJECT, "");
+        if (pending == null) {
+            pending = "";
+        }
+        if (!pending.isEmpty()) {
+            getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE).edit()
+                    .remove(AppConfig.PREF_PENDING_PROJECT).apply();
+        }
         return projectSeedJs.replace("__OCM_PROJECTS__", seed)
-                .replace("__OCM_EMPTY__", empty);
+                .replace("__OCM_EMPTY__", empty)
+                .replace("__OCM_PENDING__", quote(pending));
     }
 
     /** Сравнение адресов серверов без учёта хвостового слэша. */
@@ -1211,21 +1394,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
 
     /** Подключает assets/projectpick.js: перехват «Добавить проект» и ocmPickProject(). */
     private void injectProjectPick() {
-        if (projectPickJs == null) {
-            try (java.io.InputStream in = getAssets().open("projectpick.js")) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                }
-                projectPickJs = out.toString("UTF-8");
-            } catch (Exception e) {
-                Log.w(TAG, "projectpick: нет ассета projectpick.js: " + e);
-                return;
-            }
+        String js = projectPickJs();
+        if (js == null) {
+            return;
         }
-        web.evaluateJavascript(projectPickJs, null);
+        web.evaluateJavascript(js, null);
     }
 
     /** Выбрать папку проекта в родном диалоге UI opencode (после нашего пикера). */

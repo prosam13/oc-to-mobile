@@ -115,9 +115,26 @@ public class WebBridge {
         sb.append("\"state\":\"").append(bus.state().name()).append("\",");
         sb.append("\"onboarded\":").append(isOnboarded()).append(',');
         sb.append("\"log\":").append(quote(logTail())).append(',');
+        sb.append("\"runtime\":").append(runtimeSources()).append(',');
         sb.append("\"url\":\"").append(bus.url() == null ? "" : bus.url()).append("\"");
         sb.append("}");
         return sb.toString();
+    }
+
+    /**
+     * Версии компонентов рантайма — блок sources из assets/runtime/<abi>/payload.json
+     * (server, bootstrap, пакеты Termux). Отдаётся как JSON-объект; если payload нет
+     * (сборка без рантайма) — пустой объект.
+     */
+    private String runtimeSources() {
+        try {
+            com.spz.octomobile.runtime.Paths paths = new com.spz.octomobile.runtime.Paths(activity.getFilesDir());
+            String sources = com.spz.octomobile.runtime.RuntimeInstaller.readPayload(activity, new com.spz.octomobile.runtime.RuntimeInstaller(activity, paths).abi());
+            return sources == null ? "{}" : sources;
+        } catch (Throwable t) {
+            Log.w(TAG, "runtimeSources: " + t);
+            return "{}";
+        }
     }
 
     /** Хвост server.log — то, что попадает в «Скопировать лог» на экране ошибки. */

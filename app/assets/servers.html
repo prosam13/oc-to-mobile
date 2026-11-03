@@ -68,6 +68,17 @@
   }
 
   .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .who { flex: 1 1 auto; min-width: 0; }
+  /* Инфо о сборке: маленькая иконка в правом верхнем углу шапки. */
+  .brand .info {
+    flex: 0 0 auto; align-self: flex-start;
+    width: 36px; height: 36px; padding: 0;
+    display: grid; place-items: center;
+    border-radius: 999px; background: transparent;
+    color: var(--muted); border: 1px solid var(--line-2);
+  }
+  .brand .info:active { color: var(--accent); border-color: var(--accent); }
+  .brand .info svg { width: 18px; height: 18px; display: block; }
   .logo {
     width: 46px; height: 46px; flex: 0 0 auto;
     border-radius: 14px; overflow: hidden;
@@ -206,6 +217,40 @@
   /* Пока сервер не готов, кнопки подключения недоступны: нажатие всё равно упрётся
      в неподнятый сервер. «Выйти» и переключатель языка остаются рабочими. */
   body.ocm-busy .card button { opacity: .45; pointer-events: none; }
+
+  /* ── окно «Инфо» ───────────────────────────────────────────────────────── */
+  .info-sheet {
+    position: fixed; inset: 0; z-index: 30;
+    display: grid; align-items: end;
+    background: rgba(1, 4, 9, .62);
+    padding-top: calc(24px + env(safe-area-inset-top));
+  }
+  .info-sheet[hidden] { display: none; }
+  .info-box {
+    width: 100%; max-width: 430px; margin: 0 auto;
+    max-height: 86vh; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 18px 18px 0 0;
+    padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+    display: grid; gap: 10px;
+    box-shadow: 0 -24px 40px -30px #000;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .info-box h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .2px; }
+  .info-box dl { margin: 0; display: grid; gap: 6px; }
+  .info-box .kv {
+    display: grid; gap: 1px;
+    padding: 7px 11px; border-radius: 11px;
+    border: 1px solid var(--line); background: var(--surface-2);
+    min-width: 0;
+  }
+  .info-box dt { font-size: 10.5px; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+  .info-box dd {
+    margin: 0; font: 12.5px/1.35 var(--mono); color: var(--fg);
+    overflow-wrap: anywhere; word-break: break-word;
+  }
+  .info-box dd.plain { font-family: inherit; font-size: 13.5px; }
+  .info-close { width: 100%; padding: 12px 14px; font-size: 14px; border-radius: 12px; }
 </style>
 </head>
 <body class="ocm-busy">
@@ -214,10 +259,18 @@
 <div class="shell">
   <div class="brand">
     <div class="logo"><img src="/icon.png" alt=""></div>
-    <div>
+    <div class="who">
       <h1 id="brandTitle"></h1>
       <p id="brandSub"></p>
     </div>
+    <button id="info" class="info" type="button" aria-label="Инфо">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+           stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M12 11v5.5"></path>
+        <path d="M12 7.6v.1"></path>
+      </svg>
+    </button>
   </div>
 
   <div class="runtime" id="runtime"></div>
@@ -271,6 +324,14 @@
   <div class="bar">
     <span id="scanHint"></span>
     <button id="scanClose"></button>
+  </div>
+</div>
+
+<div id="infoSheet" class="info-sheet" hidden>
+  <div class="info-box" role="dialog" aria-modal="true">
+    <h2 id="infoTitle"></h2>
+    <dl id="infoList"></dl>
+    <button id="infoClose" class="info-close" type="button"></button>
   </div>
 </div>
 
@@ -334,7 +395,20 @@
       'err.save': 'Не удалось сохранить сервер',
       'err.noUrlInput': 'Введите адрес сервера',
       'err.noScanner': 'На этом устройстве сканер недоступен — вставьте ссылку вручную',
-      'err.camera': 'Камера недоступна: {0}'
+      'err.camera': 'Камера недоступна: {0}',
+      'info.title': 'О сборке',
+      'info.close': 'Закрыть',
+      'info.app': 'Приложение',
+      'info.server': 'opencode',
+      'info.origin': 'Сборка opencode',
+      'info.bootstrap': 'Termux bootstrap',
+      'info.proot': 'proot',
+      'info.talloc': 'libtalloc',
+      'info.shmem': 'libandroid-shmem',
+      'info.abi': 'Архитектура',
+      'info.android': 'Android',
+      'info.device': 'Устройство',
+      'info.none': 'нет данных'
     },
     en: {
       'brand.title': 'Connect',
@@ -385,7 +459,20 @@
       'err.save': 'Could not save the server',
       'err.noUrlInput': 'Enter the server address',
       'err.noScanner': 'No QR scanner on this device — paste the link manually',
-      'err.camera': 'Camera unavailable: {0}'
+      'err.camera': 'Camera unavailable: {0}',
+      'info.title': 'Build info',
+      'info.close': 'Close',
+      'info.app': 'App',
+      'info.server': 'opencode',
+      'info.origin': 'opencode build',
+      'info.bootstrap': 'Termux bootstrap',
+      'info.proot': 'proot',
+      'info.talloc': 'libtalloc',
+      'info.shmem': 'libandroid-shmem',
+      'info.abi': 'Architecture',
+      'info.android': 'Android',
+      'info.device': 'Device',
+      'info.none': 'no data'
     }
   };
 
@@ -427,6 +514,10 @@
     set('quitHint', 'quit.hint');
     set('scanClose', 'scan.close');
     set('scanHint', 'scan.hint');
+    set('infoTitle', 'info.title');
+    set('infoClose', 'info.close');
+    var infoBtn = document.getElementById('info');
+    if (infoBtn) infoBtn.setAttribute('aria-label', t('info.title'));
     var hint = document.getElementById('hint');
     if (hint) hint.innerHTML = t('hint.pair');
     var pass = document.getElementById('pass');
@@ -739,6 +830,71 @@
 
   document.getElementById('langRu').onclick = function () { switchLang('ru'); };
   document.getElementById('langEn').onclick = function () { switchLang('en'); };
+
+  /* ── окно «Инфо»: версия приложения и компонентов рантайма ─────────────── */
+  var infoSheet = document.getElementById('infoSheet');
+  var infoList = document.getElementById('infoList');
+
+  function kv(label, value) {
+    var wrap = document.createElement('div');
+    wrap.className = 'kv';
+    var dt = document.createElement('dt');
+    dt.textContent = label;
+    var dd = document.createElement('dd');
+    var text = value ? String(value) : '';
+    // Обычные строки (устройство, версии пакетов) читаемее системным шрифтом,
+    // длинные (origin, bootstrap) — моноширинным.
+    if (text.length <= 28) dd.className = 'plain';
+    dd.textContent = text || t('info.none');
+    wrap.appendChild(dt);
+    wrap.appendChild(dd);
+    infoList.appendChild(wrap);
+  }
+
+  /** payload.json — вложенные объекты: sources.server.version, sources.packages.proot. */
+  function pick(obj, path) {
+    var cur = obj;
+    var parts = path.split('.');
+    for (var i = 0; i < parts.length; i++) {
+      if (!cur || typeof cur !== 'object') return '';
+      cur = cur[parts[i]];
+    }
+    return cur == null ? '' : String(cur);
+  }
+
+  function fillInfo() {
+    infoList.innerHTML = '';
+    var info = null;
+    var raw = call('getInfo');
+    if (raw) { try { info = JSON.parse(raw); } catch (e) { log('getInfo не разобран: ' + e.message); } }
+    if (!info) info = {};
+    var src = info.runtime && typeof info.runtime === 'object' ? info.runtime : {};
+    kv(t('info.app'), info.appVersion);
+    kv(t('info.server'), pick(src, 'server.version'));
+    kv(t('info.origin'), pick(src, 'server.origin'));
+    kv(t('info.bootstrap'), pick(src, 'bootstrap.version'));
+    kv(t('info.proot'), pick(src, 'packages.proot'));
+    kv(t('info.talloc'), pick(src, 'packages.libtalloc'));
+    kv(t('info.shmem'), pick(src, 'packages.libandroid-shmem'));
+    kv(t('info.abi'), info.abi);
+    kv(t('info.android'), info.sdk ? 'API ' + info.sdk : '');
+    kv(t('info.device'), info.device);
+  }
+
+  function openInfo() {
+    fillInfo();
+    infoSheet.hidden = false;
+  }
+
+  function closeInfo() {
+    infoSheet.hidden = true;
+  }
+
+  document.getElementById('info').onclick = openInfo;
+  document.getElementById('infoClose').onclick = closeInfo;
+  infoSheet.addEventListener('click', function (ev) {
+    if (ev.target === infoSheet) closeInfo();
+  });
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') stopScan();

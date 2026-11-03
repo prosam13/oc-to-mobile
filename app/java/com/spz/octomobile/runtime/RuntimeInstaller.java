@@ -62,6 +62,35 @@ public final class RuntimeInstaller {
     }
 
     /**
+     * Блок sources из assets/runtime/<abi>/payload.json — версии server, bootstrap
+     * и пакетов Termux. Нужен экрану инфо: отдаётся как JSON-объект (или null).
+     * Статический, чтобы не поднимать весь установщик ради чтения пары строк.
+     */
+    public static String readPayload(Context context, String abi) {
+        String text = readAsset(context, ASSET_ROOT + "/" + abi + "/payload.json");
+        return text == null ? null : com.spz.octomobile.runtime.Json.obj(text, "sources");
+    }
+
+    private static String readAsset(Context context, String path) {
+        InputStream in = null;
+        Context app = context.getApplicationContext();
+        try {
+            in = (app == null ? context : app).getAssets().open(path);
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buf.write(chunk, 0, n);
+            }
+            return new String(buf.toByteArray(), "UTF-8");
+        } catch (IOException e) {
+            return null;
+        } finally {
+            SessionStore.close(in);
+        }
+    }
+
+    /**
      * ABI берётся по первой (приоритетной) записи: на x86_64-эмуляторе arm64-v8a
      * тоже присутствует в списке, но нативно там исполняется только x86_64.
      */

@@ -56,6 +56,13 @@ public final class AppConfig {
      */
     public static final String PREF_SERVER_PROJECTS_EMPTY = "server_projects_empty";
 
+    /**
+     * Ключ prefs: каталог, который пользователь только что добавил через системный
+     * пикер. Подстановка проектов делает его активным при следующей загрузке
+     * страницы; после подстановки ключ очищается.
+     */
+    public static final String PREF_PENDING_PROJECT = "pending_project";
+
     /** Ключ prefs: сколько раз подряд сервер не поднялся (для самолечения). */
     public static final String PREF_FAST_FAILURES = "fast_failures";
 

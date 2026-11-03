@@ -31,10 +31,14 @@
  *
  * Маркер __OCM_PROJECTS__ заменяется на JSON-массив [{worktree, id}]
  * в MainActivity.interceptMainDocument(); при пустом списке скрипт не внедряется.
+ * Маркер __OCM_PENDING__ — путь проекта, который пользователь только что добавил
+ * через системный пикер (или ""): он ставится первым в списке и становится
+ * активным, чтобы приложение сразу открыло его.
  */
 (function () {
     try {
         var SEED = __OCM_PROJECTS__;
+        var PENDING = String(__OCM_PENDING__ || '');
         var KEY = 'opencode.global.dat:server';
         var ADDED_KEY = 'ocm.seed.added';
         var TOMB_KEY = 'ocm.seed.removed';
@@ -75,6 +79,22 @@
 
         var current = state.projects['local'];
         if (!current || !current.length || typeof current !== 'object') current = [];
+
+        // Только что выбранный проект показываем первым: интерфейс открывает
+        // последний проект из списка и берёт его в работу.
+        var pendingItem = null;
+        if (PENDING) {
+            for (var pu = 0; pu < current.length; pu++) {
+                if (current[pu] && current[pu].worktree === PENDING) { pendingItem = current[pu]; break; }
+            }
+            if (pendingItem) {
+                var rest = [];
+                for (var pr = 0; pr < current.length; pr++) {
+                    if (current[pr] !== pendingItem) rest.push(current[pr]);
+                }
+                current = [pendingItem].concat(rest);
+            }
+        }
 
         // Закрытый проект мог вернуться в список прежними версиями seed
         // (они не смотрели на recentlyClosed). Вычищаем такие записи:
@@ -236,6 +256,20 @@
 
         state.projects['local'] = current;
         state.usedProjectIDs['local'] = used;
+        if (PENDING) {
+            // Только что добавленный проект — активный: его id и путь в оба
+            // поля, которые используют разные версии интерфейса.
+            for (var pi = 0; pi < current.length; pi++) {
+                if (current[pi] && current[pi].worktree === PENDING) {
+                    for (var ui2 = 0; ui2 < SEED.length; ui2++) {
+                        if (SEED[ui2] && SEED[ui2].worktree === PENDING && SEED[ui2].id) {
+                            state.lastProjectID['local'] = SEED[ui2].id;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
         if (!state.lastProjectID['local'] && SEED[0].id) {
             state.lastProjectID['local'] = SEED[0].id;
         }
@@ -243,6 +277,9 @@
         // 2.2.4 — в `lastProjectID` (scope → id). Пишем оба: лишнее поле схема
         // отбрасывает сама, а старый интерфейс без него не выбирает проект.
         if (!state.lastProject || typeof state.lastProject !== 'object') state.lastProject = {};
+        if (PENDING) {
+            state.lastProject['local'] = PENDING;
+        }
         if (!state.lastProject['local'] && current.length) {
             state.lastProject['local'] = current[0].worktree;
         }

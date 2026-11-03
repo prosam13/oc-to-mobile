@@ -154,6 +154,71 @@ public final class HttpProbe {
         }
     }
 
+    /** Таймауты длиннее обычных: сканирование каталога бывает медленным (сеть, SAF). */
+    private static final int SCAN_CONNECT_TIMEOUT_MS = 4000;
+    private static final int SCAN_READ_TIMEOUT_MS = 15000;
+
+    /**
+     * Проверяет, что сервер видит каталог: {@code GET /api/fs/list} с
+     * {@code location[directory]=path}. Параметры передаются в square-bracket
+     * виде — так их сериализует сам клиент opencode.
+     */
+    public static boolean canReadFolder(String baseUrl, String password, String path) {
+        return getWithTimeout(baseUrl + "/api/fs/list?path=.&location%5Bdirectory%5D=" + encode(path),
+                password, SCAN_CONNECT_TIMEOUT_MS, SCAN_READ_TIMEOUT_MS) != null;
+    }
+
+    /**
+     * Регистрирует каталог как проект на сервере и возвращает его id.
+     *
+     * <p>Побочный эффект {@code GET /api/location} — запись каталога в реестр
+     * проектов; в ответе приходит {@code project.id}. Именно этот вызов делает
+     * клиент opencode, когда пользователь выбирает папку проекта.
+     */
+    public static String locationProjectId(String baseUrl, String password, String path) {
+        String json = getWithTimeout(baseUrl + "/api/location?location%5Bdirectory%5D=" + encode(path),
+                password, SCAN_CONNECT_TIMEOUT_MS, SCAN_READ_TIMEOUT_MS);
+        if (json == null) {
+            return null;
+        }
+        String id = com.spz.octomobile.runtime.Json.str(
+                com.spz.octomobile.runtime.Json.obj(json, "project"), "id");
+        if (id != null && !id.isEmpty()) {
+            return id;
+        }
+        // Запасной разбор: {"project":{"id":"..."}} без общей утилиты JSON.
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"project\"\\s*:\\s*\\{[^}]*\"id\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String getWithTimeout(String url, String password, int connectMs, int readMs) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
+            c.setUseCaches(false);
+            if (password != null && !password.isEmpty()) {
+                c.setRequestProperty("Authorization", "Basic " + basic(user(), password));
+            }
+            int code = c.getResponseCode();
+            if (code == 200) {
+                return read(c.getInputStream());
+            }
+            Log.d(TAG, "GET " + url + " -> HTTP " + code);
+            return null;
+        } catch (IOException e) {
+            Log.w(TAG, "GET " + url + ": " + e);
+            return null;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
     /**
      * Список проектов сервера, в которых есть хотя бы одна сессия.
      *
