@@ -335,9 +335,20 @@ def main() -> None:
     add_file("server/opencode", None, src=src_bin)
     add_file("server/libopencode-crhandler.so", None, src=src_lib)
 
+    # Демон терминала opencode-pty: в бандле он лежит ELF-образом, но самораспаковка
+    # (/ $bunfs/...) на bionic не работает — кладём отдельным файлом для OPENCODE_PTY_BIN.
+    src_pty = STAGE0 / "opencode-pty-0.4.0"
+    if src_pty.is_file():
+        add_file("server/opencode-pty", None, src=src_pty)
+    else:
+        print(f"  ! opencode-pty не найден: {src_pty} — терминал работать не будет")
+
     # --- ELF проверка ---
     print("[4/4] Проверка ELF (aarch64, 64-bit)")
-    for rel in ("bin/proot", "libexec/proot/loader", "lib/libtalloc.so.2", "lib/libandroid-shmem.so", "server/opencode", "server/libopencode-crhandler.so"):
+    elf_files = ["bin/proot", "libexec/proot/loader", "lib/libtalloc.so.2", "lib/libandroid-shmem.so", "server/opencode", "server/libopencode-crhandler.so"]
+    if (out_dir / "server/opencode-pty").is_file():
+        elf_files.append("server/opencode-pty")
+    for rel in elf_files:
         check_elf(rel, (out_dir / rel).read_bytes())
         print(f"  [elf ok] {rel}")
 

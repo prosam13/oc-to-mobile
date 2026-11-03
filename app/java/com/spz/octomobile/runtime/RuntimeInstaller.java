@@ -155,7 +155,10 @@ public final class RuntimeInstaller {
                 // иначе установка считается неполной (иначе после обновления
                 // приложения без переустановки рантайма терминал останется сломан).
                 && (!assetExists(asset("lib/librust_pty_arm64.so"))
-                        || new File(paths.runtime, "librust_pty_arm64.so").isFile());
+                        || new File(paths.runtime, "librust_pty_arm64.so").isFile())
+                // демон терминала: та же логика — появился в payload, значит должен быть на диске
+                && (!assetExists(asset("server/opencode-pty"))
+                        || new File(paths.runtime, "opencode-pty").isFile());
         if (markerMatches && binariesOk) {
             Log.i(TAG, "рантайм уже установлен (" + abi + "), распаковка не нужна");
             return null;
@@ -225,6 +228,17 @@ public final class RuntimeInstaller {
                 lastError = "в payload нет libopencode-crhandler.so — сервер упадёт по SIGSYS (close_range): "
                         + e.getMessage();
                 return lastError;
+            }
+
+            // Демон терминала: opencode не может распаковать его из себя на bionic,
+            // поэтому он приезжает отдельным файлом и передаётся через OPENCODE_PTY_BIN.
+            lastStage = "демон терминала";
+            File ptyDaemon = new File(paths.runtime, "opencode-pty");
+            try {
+                ZipExtract.copyAsset(assets, asset("server/opencode-pty"), ptyDaemon, machine);
+                ProcessUtil.executable(ptyDaemon);
+            } catch (IOException e) {
+                Log.w(TAG, "в payload нет opencode-pty — терминал не заработает: " + e.getMessage());
             }
 
             lastStage = "проверка ELF";

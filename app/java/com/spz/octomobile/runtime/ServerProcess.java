@@ -163,6 +163,20 @@ public final class ServerProcess {
             env.put("BUN_PTY_LIB", pty.getAbsolutePath());
         }
 
+        // Демон терминала. opencode умеет распаковать его из себя (/ $bunfs/...), но на bionic
+        // этот виртуальный путь не резолвится — распаковка молча падает и терминал не работает.
+        // Поэтому демон кладётся в рантайм отдельным файлом и подсовывается через OPENCODE_PTY_BIN.
+        File ptyDaemon = new File(paths.runtime, "opencode-pty");
+        if (ptyDaemon.isFile()) {
+            ProcessUtil.executable(ptyDaemon);
+            env.put("OPENCODE_PTY_BIN", ptyDaemon.getAbsolutePath());
+        }
+        File ptyState = new File(paths.home, ".local/state");
+        if (!ptyState.isDirectory()) {
+            ptyState.mkdirs();
+        }
+        env.put("XDG_STATE_HOME", ptyState.getAbsolutePath());
+
         stopping = false;
         process = pb.start();
         pid = ProcessUtil.pid(process);
