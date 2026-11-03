@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OC to mobile - сборка APK без Gradle.
+"""OC to Mobile - сборка APK без Gradle.
 
 Цепочка: aapt2 compile -> aapt2 link -> javac -> d8 -> zip -> zipalign -> apksigner.
 
@@ -359,7 +359,7 @@ def verify(apksigner: str, apk: str) -> None:
 # ---------------------------------------------------------------- main
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="Сборка OC to mobile без Gradle")
+    ap = argparse.ArgumentParser(description="Сборка OC to Mobile без Gradle")
     ap.add_argument("--install", action="store_true", help="поставить на устройство через adb")
     ap.add_argument("--release", action="store_true", help="release-имя артефакта")
     ap.add_argument("--version-code", type=int, default=DEFAULT_VERSION_CODE)

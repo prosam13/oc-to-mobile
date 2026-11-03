@@ -1,5 +1,5 @@
 /*
- * OC to mobile: встроенный выбор папки проекта для веб-UI opencode.
+ * OC to Mobile: встроенный выбор папки проекта для веб-UI opencode.
  *
  * Родной диалог «Открыть проект» листает файловую систему от HOME сервера
  * (/data/user/0/com.spz.octomobile/files/home) и не показывает /storage/emulated/0.

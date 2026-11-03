@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OC to mobile</string>
+    <string name="app_name">OC to Mobile</string>
     <string name="status_preparing">Preparing runtime…</string>
     <string name="runtime_unavailable">Runtime is not installed</string>
     <string name="notif_ready">Server is running</string>

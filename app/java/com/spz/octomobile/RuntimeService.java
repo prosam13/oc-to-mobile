@@ -529,7 +529,7 @@ public class RuntimeService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        b.setContentTitle("OC to mobile")
+        b.setContentTitle("OC to Mobile")
                 .setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_oc)
                 .setOngoing(true)

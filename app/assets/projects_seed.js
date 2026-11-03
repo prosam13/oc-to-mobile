@@ -1,5 +1,5 @@
 /*
- * OC to mobile: подстановка проектов сервера в localStorage веб-интерфейса opencode.
+ * OC to Mobile: подстановка проектов сервера в localStorage веб-интерфейса opencode.
  *
  * Зачем. Список проектов в opencode — клиентский: он лежит в localStorage
  * (ключ `opencode.global.dat:server`, поля `projects` — карта «scope → массив
