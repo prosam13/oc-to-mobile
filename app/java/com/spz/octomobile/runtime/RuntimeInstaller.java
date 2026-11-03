@@ -151,12 +151,9 @@ public final class RuntimeInstaller {
         boolean binariesOk = new File(paths.runtime, "opencode").isFile()
                 && new File(paths.runtime, "proot").isFile()
                 && new File(paths.usr, "bin/sh").exists()
-                // libbun-pty: если ассет есть в сборке, он должен лежать и на диске,
+                // демон терминала: если ассет есть в сборке, он должен лежать и на диске,
                 // иначе установка считается неполной (иначе после обновления
                 // приложения без переустановки рантайма терминал останется сломан).
-                && (!assetExists(asset("lib/librust_pty_arm64.so"))
-                        || new File(paths.runtime, "librust_pty_arm64.so").isFile())
-                // демон терминала: та же логика — появился в payload, значит должен быть на диске
                 && (!assetExists(asset("server/opencode-pty"))
                         || new File(paths.runtime, "opencode-pty").isFile());
         if (markerMatches && binariesOk) {
@@ -202,12 +199,9 @@ public final class RuntimeInstaller {
             }
 
             lastStage = "библиотеки proot";
-            // librust_pty_arm64.so — нативная библиотека bun-pty под bionic (glibc-вариант,
-            // вшитый в bunfs сервера, падает на Android: "libpthread.so.0 not found").
-            // ServerProcess выставляет на неё BUN_PTY_LIB, иначе терминал в Web UI
-            // отвечает 500 "evaluating 'i.symbols'". Ассет опционален: без него
-            // приложение работает как раньше, недоступен только терминал.
-            String[] libs = {"libtalloc.so.2", "libandroid-shmem.so", "librust_pty_arm64.so"};
+            // talloc нужен proot, libandroid-shmem — эмуляция ashmem. Обе опциональны:
+            // без них приложение работает, но часть сценариев proot деградирует.
+            String[] libs = {"libtalloc.so.2", "libandroid-shmem.so"};
             for (String lib : libs) {
                 try {
                     ZipExtract.copyAsset(assets, asset("lib/" + lib), new File(paths.runtime, lib), null);

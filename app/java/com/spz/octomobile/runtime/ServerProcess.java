@@ -158,12 +158,7 @@ public final class ServerProcess {
         libPath.append(':').append(paths.usr.getAbsolutePath()).append("/lib");
         env.put("LD_LIBRARY_PATH", libPath.toString());
 
-        File pty = new File(paths.runtime, "librust_pty_arm64.so");
-        if (pty.isFile()) {
-            env.put("BUN_PTY_LIB", pty.getAbsolutePath());
-        }
-
-        // Демон терминала. opencode умеет распаковать его из себя (/ $bunfs/...), но на bionic
+        // Демон терминала. opencode умеет распаковать его из себя (/$bunfs/...), но на bionic
         // этот виртуальный путь не резолвится — распаковка молча падает и терминал не работает.
         // Поэтому демон кладётся в рантайм отдельным файлом и подсовывается через OPENCODE_PTY_BIN.
         File ptyDaemon = new File(paths.runtime, "opencode-pty");
