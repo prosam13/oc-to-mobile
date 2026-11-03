@@ -33,7 +33,7 @@ cmd /c mklink /J "_work\main\app\assets\runtime" "%CD%\app\assets\runtime"
 
 ```powershell
 cd _work\main
-python tools\build.py --release --with-runtime --version-code 76 --version-name 0.3.44
+python tools\build.py --release --with-runtime --version-code 77 --version-name 0.3.45
 ```
 
 Результат — `_work\main\build\octomobile-release.apk`.
