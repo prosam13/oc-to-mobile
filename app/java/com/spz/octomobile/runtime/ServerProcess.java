@@ -176,6 +176,15 @@ public final class ServerProcess {
             ptyState.mkdirs();
         }
         env.put("XDG_STATE_HOME", ptyState.getAbsolutePath());
+        // Демону нужен каталог для собственных сокетов. По умолчанию он берёт путь из
+        // XDG_STATE_HOME и падает с EACCES (os error 13) при создании сокета внутри
+        // files/home/.local/state/... на Android — каталог состояния для сокета не годится.
+        // Отдельный короткий каталог внутри files/ решает проблему (проверено вручную).
+        File ptySockets = new File(paths.files, "pty-sockets");
+        if (!ptySockets.isDirectory()) {
+            ptySockets.mkdirs();
+        }
+        env.put("OPENCODE_PTY_SOCKET_DIR", ptySockets.getAbsolutePath());
 
         stopping = false;
         process = pb.start();
