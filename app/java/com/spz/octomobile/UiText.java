@@ -96,6 +96,9 @@ public final class UiText {
                 return en ? "Server is running on port {0}" : "Сервер запущен на порту {0}";
             case "rt.external":
                 return en ? "external server: {0}" : "внешний сервер: {0}";
+            case "rt.externalConnected":
+                // Постоянное уведомление: подключение к серверу на компьютере состоялось.
+                return en ? "Connected to a remote server" : "Подключено к удалённому серверу";
             case "rt.error":
                 return en ? "Error: {0}" : "Ошибка: {0}";
             case "rt.stopped":

@@ -179,6 +179,10 @@ public class RuntimeService extends Service {
                 startEventStream(dev, devPass);
                 loadServerProjects(dev, devPass);
                 bus.publish(RuntimeBus.State.READY, UiText.get(this, "rt.external", dev), dev);
+                // Постоянное уведомление создано в onCreate() с текстом «Подготовка
+                // рантайма…»; в ветке внешнего сервера его нужно переписать, иначе
+                // в шторке навсегда остаётся статус подготовки.
+                updateNotification(UiText.get(this, "rt.externalConnected"));
                 maybeCheckUpdates(new Paths(getFilesDir()), true);
                 return;
             }
