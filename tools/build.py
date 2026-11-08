@@ -4,9 +4,9 @@
 Цепочка: aapt2 compile -> aapt2 link -> javac -> d8 -> zip -> zipalign -> apksigner.
 
 Примеры:
-    python tools/build.py                # debug-сборка build/octomobile-debug.apk
+    python tools/build.py                # debug-сборка build/octomobile-<version>-debug.apk
     python tools/build.py --install      # собрать и поставить на подключённое устройство
-    python tools/build.py --release      # release-сборка (тот же ключ, без -debug в имени)
+    python tools/build.py --release      # release-сборка build/octomobile-<version>-release.apk
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ APP_ID = "com.spz.octomobile"
 # «Всё равно установить». Менять TARGET_SDK можно только вместе с выносом
 # исполняемых файлов из app-data (например, в lib/ как native-библиотеки).
 TARGET_SDK = 28
-DEFAULT_VERSION_CODE = 2
-DEFAULT_VERSION_NAME = "0.1.1"
+DEFAULT_VERSION_CODE = 85
+DEFAULT_VERSION_NAME = "0.3.53"
 
 
 class Fail(Exception):
@@ -401,7 +401,7 @@ def main(argv: list[str]) -> int:
     log("7/8 zipalign")
     align(zipalign)
     suffix = "release" if args.release else "debug"
-    out_apk = os.path.join(BUILD_DIR, f"octomobile-{suffix}.apk")
+    out_apk = os.path.join(BUILD_DIR, f"octomobile-{args.version_name}-{suffix}.apk")
     log("8/8 подпись")
     sign(apksigner, out_apk)
     verify(apksigner, out_apk)
