@@ -23,8 +23,26 @@
     }
 
     var S = {
-        ru: { home: 'На стартовую страницу', refresh: 'Обновить', label: 'Меню' },
-        en: { home: 'Back to start screen', refresh: 'Refresh', label: 'Menu' }
+        ru: {
+            home: 'На стартовую страницу',
+            refresh: 'Обновить',
+            label: 'Меню',
+            reload: 'Перезагрузить интерфейс',
+            stuckTitle: 'Интерфейс не отвечает',
+            stuckHint: 'Ответ отправлен, но сервер молчит. Перезагрузить?',
+            reloadBtn: 'Перезагрузить',
+            later: 'Позже'
+        },
+        en: {
+            home: 'Back to start screen',
+            refresh: 'Refresh',
+            label: 'Menu',
+            reload: 'Reload interface',
+            stuckTitle: 'Interface is not responding',
+            stuckHint: 'The reply was sent but the server is silent. Reload?',
+            reloadBtn: 'Reload',
+            later: 'Later'
+        }
     };
     var lang = '';
     try {
@@ -140,14 +158,13 @@
         log('меню: на стартовую');
         OCM.showServers();
     });
-    // Обновление нужно только внешнему серверу: у локального изменения и так
-    // приходят событиями от сервера на этом же телефоне.
-    if (!local) {
-        addItem(T.refresh, function () {
-            log('меню: обновление страницы');
-            location.reload();
-        });
-    }
+    // Перезагрузка страницы нужна в двух случаях: у внешнего сервера изменения
+    // с компьютера приходят только по «Обновить», а у любого сервера это
+    // единственный выход из залипшего окна запроса (см. watchdog ниже).
+    addItem(local ? T.reload : T.refresh, function () {
+        log('меню: перезагрузка страницы');
+        location.reload();
+    });
 
     var opened = false;
     function open() {
@@ -216,6 +233,176 @@
         dragging = false;
         if (!opened) panel.style.transform = 'translateY(-100%)';
     });
+
+    /*
+     * Страховка от залипших окон запроса opencode.
+     *
+     * В UI opencode 2.2.5 ответ на блок вопроса/разрешения уходит запросом
+     * POST /session/{id}/form/{id}/reply, и окно сразу переходит в состояние
+     * sending: все кнопки, включая закрытие, гаснут, фон темнеет. Если запрос
+     * не завершается (нет ни успеха, ни ошибки), окно замирает навсегда —
+     * выйти можно только вернувшись на стартовый экран (перезагрузка страницы).
+     *
+     * Здесь мы оборачиваем fetch: пока такой запрос висит дольше STUCK_MS,
+     * поверх экрана показывается полоска с кнопкой «Перезагрузить».
+     */
+    var STUCK_MS = 15000;
+    var pendingReplies = 0;
+    var stuckTimer = null;
+    var chip = null;
+    var chipDismissed = false;
+
+    function isReplyRequest(url, method) {
+        var m = String(method || 'GET').toUpperCase();
+        if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return false;
+        return /(form|permission|question)\/[^\/?#]+\/(reply|cancel|answer|respond)/.test(String(url || ''));
+    }
+
+    function hideChip() {
+        if (chip && chip.parentNode) {
+            chip.parentNode.removeChild(chip);
+        }
+        chip = null;
+    }
+
+    function showChip() {
+        if (chip) return;
+        log('ответ на запрос не завершился за ' + STUCK_MS + ' мс');
+        chip = document.createElement('div');
+        chip.setAttribute('role', 'alert');
+        chip.style.cssText = [
+            'position:fixed',
+            'left:12px',
+            'right:12px',
+            'bottom:calc(16px + env(safe-area-inset-bottom))',
+            'z-index:2147483003',
+            'box-sizing:border-box',
+            'padding:12px 14px',
+            'border:1px solid rgba(230,237,243,.16)',
+            'border-radius:14px',
+            'background:#161b22',
+            'box-shadow:0 10px 28px rgba(0,0,0,.55)',
+            'font-family:system-ui,-apple-system,sans-serif',
+            'color:#e6edf3'
+        ].join(';');
+
+        var title = document.createElement('div');
+        title.textContent = T.stuckTitle;
+        title.style.cssText = 'font-size:14px;font-weight:600;margin:0 0 4px';
+        chip.appendChild(title);
+
+        var hint = document.createElement('div');
+        hint.textContent = T.stuckHint;
+        hint.style.cssText = 'font-size:12.5px;line-height:1.35;color:#9fb0c0;margin:0 0 10px';
+        chip.appendChild(hint);
+
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px';
+
+        var reloadBtn = document.createElement('button');
+        reloadBtn.textContent = T.reloadBtn;
+        reloadBtn.style.cssText = [
+            'flex:1',
+            'padding:11px 14px',
+            'font-size:14px',
+            'font-weight:600',
+            'font-family:inherit',
+            'color:#fff',
+            'background:#1f6feb',
+            'border:0',
+            'border-radius:10px',
+            'cursor:pointer'
+        ].join(';');
+        reloadBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            log('перезагрузка из полоски');
+            location.reload();
+        });
+        row.appendChild(reloadBtn);
+
+        var laterBtn = document.createElement('button');
+        laterBtn.textContent = T.later;
+        laterBtn.style.cssText = [
+            'padding:11px 14px',
+            'font-size:14px',
+            'font-family:inherit',
+            'color:#e6edf3',
+            'background:rgba(230,237,243,.1)',
+            'border:0',
+            'border-radius:10px',
+            'cursor:pointer'
+        ].join(';');
+        laterBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            chipDismissed = true;
+            hideChip();
+        });
+        row.appendChild(laterBtn);
+
+        chip.appendChild(row);
+
+        if (document.body) document.body.appendChild(chip);
+    }
+
+    function armStuckTimer() {
+        if (stuckTimer !== null) return;
+        stuckTimer = setTimeout(function () {
+            stuckTimer = null;
+            if (pendingReplies > 0 && !chipDismissed) showChip();
+        }, STUCK_MS);
+    }
+
+    function clearStuckTimer() {
+        if (stuckTimer !== null) {
+            clearTimeout(stuckTimer);
+            stuckTimer = null;
+        }
+    }
+
+    function trackReply() {
+        pendingReplies++;
+        if (pendingReplies === 1) {
+            chipDismissed = false;
+            armStuckTimer();
+        }
+        var done = false;
+        return function () {
+            if (done) return;
+            done = true;
+            pendingReplies = Math.max(0, pendingReplies - 1);
+            if (pendingReplies === 0) {
+                clearStuckTimer();
+                hideChip();
+            }
+        };
+    }
+
+    if (!window.__ocmFetchTracked && typeof window.fetch === 'function') {
+        window.__ocmFetchTracked = true;
+        var origFetch = window.fetch;
+        window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            var method = (init && init.method) || (input && input.method) || 'GET';
+            if (!isReplyRequest(url, method)) {
+                return origFetch.apply(this, arguments);
+            }
+            var finish = trackReply();
+            var result;
+            try {
+                result = origFetch.apply(this, arguments);
+            } catch (e) {
+                finish();
+                throw e;
+            }
+            if (result && typeof result.then === 'function') {
+                result.then(finish, finish);
+            } else {
+                finish();
+            }
+            return result;
+        };
+        log('контроль ответов включён');
+    }
 
     function mount() {
         if (!document.body) return;
