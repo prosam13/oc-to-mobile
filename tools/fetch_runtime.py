@@ -337,7 +337,7 @@ def main() -> None:
 
     # Демон терминала opencode-pty: в бандле он лежит ELF-образом, но самораспаковка
     # (/ $bunfs/...) на bionic не работает — кладём отдельным файлом для OPENCODE_PTY_BIN.
-    src_pty = STAGE0 / "opencode-pty-0.4.0"
+    src_pty = STAGE0 / "opencode-pty-0.6.0"
     if src_pty.is_file():
         add_file("server/opencode-pty", None, src=src_pty)
     else:
@@ -363,7 +363,7 @@ def main() -> None:
                 "libtalloc": deb_paths["libtalloc"][2] or deb_paths["libtalloc"][1],
                 "libandroid-shmem": deb_paths["libandroid-shmem"][2] or deb_paths["libandroid-shmem"][1],
             },
-            "server": {"version": "2.2.5-2", "origin": "Hope2333/opencode-termux Push261104"},
+            "server": {"version": "2.3.2", "origin": "Hope2333/opencode-termux Push261128"},
         },
         "files": files,
     }
