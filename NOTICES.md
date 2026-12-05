@@ -11,11 +11,11 @@ OC to Mobile не содержит собственного сервера и н
 
 | Компонент | Файл в payload | Версия | Лицензия | Источник |
 |---|---|---|---|---|
-| opencode (сервер + агент) | `server/opencode` | 2.2.5-2 | MIT | `Hope2333/opencode-termux`, релиз `Push261104` (сборка opencode под Android/bionic) |
+| opencode (сервер + агент) | `server/opencode` | 2.3.2 | MIT | `Hope2333/opencode-termux`, релиз `Push261128` (сборка opencode под Android/bionic) |
 | crhandler (шим `close_range`) | `server/libopencode-crhandler.so` | из того же пакета | MIT | там же |
-| opencode-pty (демон терминала) | `server/opencode-pty` | 0.4.0 | MIT | извлечён из `server/opencode` того же пакета `Push261104` |
-| Termux bootstrap (userland) | `bootstrap.zip` | `bootstrap-2026.11.01-r1+apt.android-7` | GPL-2.0, GPL-3.0, LGPL, BSD, MIT | `termux/termux-packages` |
-| proot | `bin/proot`, `libexec/proot/loader`, `libexec/proot/loader32` | 5.1.107.102 | GPL-2.0 | `termux/proot` |
+| opencode-pty (демон терминала) | `server/opencode-pty` | 0.6.0 | MIT | извлечён из `server/opencode` того же пакета `Push261128` |
+| Termux bootstrap (userland) | `bootstrap.zip` | `bootstrap-2026.11.29-r1+apt.android-7` | GPL-2.0, GPL-3.0, LGPL, BSD, MIT | `termux/termux-packages` |
+| proot | `bin/proot`, `libexec/proot/loader`, `libexec/proot/loader32` | 5.1.107.104 | GPL-2.0 | `termux/proot` |
 | talloc | `lib/libtalloc.so.2` | 2.5.0 | LGPL-3.0-or-later | `termux/libtalloc` |
 | libandroid-shmem | `lib/libandroid-shmem.so` | 0.7 | BSD-3-Clause | `termux/libandroid-shmem` |
 | Иконки интерфейса | `app/res/drawable/` | — | Apache-2.0 | Material Icons, <https://fonts.google.com/icons> |
