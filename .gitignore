@@ -18,3 +18,5 @@ app/assets/runtime/
 
 # Временные скрипты разработки
 tools/_tmp_*.py
+__pycache__/
+*.pyc
