@@ -28,6 +28,7 @@
             refresh: 'Обновить',
             label: 'Меню',
             reload: 'Перезагрузить интерфейс',
+            limitDismiss: 'Убрать сообщение о лимите',
             stuckTitle: 'Интерфейс не отвечает',
             stuckHint: 'Ответ отправлен, но сервер молчит. Перезагрузить?',
             reloadBtn: 'Перезагрузить',
@@ -38,6 +39,7 @@
             refresh: 'Refresh',
             label: 'Menu',
             reload: 'Reload interface',
+            limitDismiss: 'Dismiss limit message',
             stuckTitle: 'Interface is not responding',
             stuckHint: 'The reply was sent but the server is silent. Reload?',
             reloadBtn: 'Reload',
@@ -165,6 +167,92 @@
         log('меню: перезагрузка страницы');
         location.reload();
     });
+    addItem(T.limitDismiss, dismissLimit);
+
+    /*
+     * Баннер «Достигнут бесплатный лимит».
+     *
+     * В UI opencode 2.3.x панель лимита подставляется ВМЕСТО поля ввода
+     * (region.tsx: fallback у composer), а не рисуется поверх него. Состояние
+     * «лимит исчерпан» живёт в localStorage (`opencode.global.dat:free-limit`,
+     * {"resetAt":epoch}) и проставляется по событию session.step.failed с
+     * type=provider.free-limit. Штатной кнопки закрытия у панели нет — если
+     * лимит уже не мешает (другой провайдер, другой день, сброс на сервере),
+     * она всё равно висит и не даёт печатать.
+     *
+     * Поэтому: на старте гасим сохранённое состояние (панель не всплывает из
+     * прошлых ошибок) и добавляем в панель кнопку «×», которая чистит
+     * состояние и перезагружает страницу — композер возвращается.
+     */
+    var LIMIT_KEY = 'opencode.global.dat:free-limit';
+    var LIMIT_SEL = '[data-component="session-free-limit"]';
+
+    function clearLimitState() {
+        try {
+            if (window.localStorage) {
+                window.localStorage.setItem(LIMIT_KEY, JSON.stringify({ resetAt: null }));
+            }
+        } catch (e) {
+            log('лимит: не удалось сбросить состояние (' + e + ')');
+        }
+    }
+
+    function dismissLimit() {
+        log('лимит: сброс баннера и перезагрузка');
+        clearLimitState();
+        location.reload();
+    }
+
+    clearLimitState();
+
+    function decorateLimit() {
+        var el = document.querySelector(LIMIT_SEL);
+        if (!el || el.__ocmLimitButton) return;
+        el.__ocmLimitButton = true;
+        try {
+            if (window.getComputedStyle(el).position === 'static') {
+                el.style.position = 'relative';
+            }
+        } catch (e) {
+            el.style.position = 'relative';
+        }
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '×';
+        btn.setAttribute('aria-label', T.limitDismiss);
+        btn.style.cssText = [
+            'position:absolute',
+            'top:4px',
+            'right:4px',
+            'width:30px',
+            'height:30px',
+            'padding:0',
+            'font-size:18px',
+            'line-height:1',
+            'font-family:inherit',
+            'color:#9fb0c0',
+            'background:rgba(230,237,243,.08)',
+            'border:0',
+            'border-radius:999px',
+            'cursor:pointer',
+            'z-index:1'
+        ].join(';');
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            e.preventDefault();
+            dismissLimit();
+        });
+        el.appendChild(btn);
+        log('лимит: добавлена кнопка закрытия');
+    }
+
+    var limitObserver = null;
+    function watchLimit() {
+        decorateLimit();
+        if (limitObserver || typeof MutationObserver !== 'function' || !document.body) return;
+        limitObserver = new MutationObserver(decorateLimit);
+        limitObserver.observe(document.body, { childList: true, subtree: true });
+    }
 
     var opened = false;
     function open() {
@@ -409,6 +497,7 @@
         document.body.appendChild(backdrop);
         document.body.appendChild(panel);
         document.body.appendChild(handle);
+        watchLimit();
     }
     if (document.body) {
         mount();
