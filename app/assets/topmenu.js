@@ -254,6 +254,59 @@
         limitObserver.observe(document.body, { childList: true, subtree: true });
     }
 
+    // Диалоги opencode (Kobalte DismissableLayer) закрываются «нажатием мимо».
+    // На Android тап по пункту меню «Удалить…» срабатывает на touchend, а браузер
+    // следом синтезирует mousedown/mouseup/click по тем же координатам — уже по
+    // только что смонтированному оверлею диалога. Диалог закрывается через ~20 мс
+    // и «мелькает». Гасим такие синтетические события в первые полсекунды жизни
+    // диалога; настоящий тап мимо приходит позже и работает как раньше.
+    var DIALOG_OVERLAY = '[data-component="dialog-overlay"]';
+    var DIALOG_CONTENT = '[data-component="dialog-content"],[role="dialog"]';
+    var lastDialogMount = 0;
+    var lastTouchEnd = 0;
+    var dialogWatch = null;
+
+    function noteDialogMount(node) {
+        if (!node || node.nodeType !== 1) return;
+        if (node.matches && node.matches(DIALOG_OVERLAY)) {
+            lastDialogMount = Date.now();
+            return;
+        }
+        if (node.querySelector && node.querySelector(DIALOG_OVERLAY)) {
+            lastDialogMount = Date.now();
+        }
+    }
+
+    function guardDialogDismiss(e) {
+        if (!lastDialogMount || Date.now() - lastDialogMount > 500) return;
+        if (!lastTouchEnd || Date.now() - lastTouchEnd > 500) return;
+        var t = e.target;
+        if (!t || !t.closest) return;
+        if (t.closest(DIALOG_CONTENT)) return;
+        if (!t.closest(DIALOG_OVERLAY)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        log('диалог: погашено синтетическое ' + e.type);
+    }
+
+    function watchDialogs() {
+        if (dialogWatch || typeof MutationObserver !== 'function' || !document.body) return;
+        dialogWatch = new MutationObserver(function (muts) {
+            for (var i = 0; i < muts.length; i++) {
+                var nodes = muts[i].addedNodes;
+                for (var j = 0; j < nodes.length; j++) noteDialogMount(nodes[j]);
+            }
+        });
+        dialogWatch.observe(document.body, { childList: true, subtree: true });
+        ['mousedown', 'mouseup', 'click'].forEach(function (type) {
+            document.addEventListener(type, guardDialogDismiss, true);
+        });
+        ['touchend', 'pointerup'].forEach(function (type) {
+            document.addEventListener(type, function () { lastTouchEnd = Date.now(); }, true);
+        });
+        log('защита диалогов включена');
+    }
+
     var opened = false;
     function open() {
         if (opened) return;
@@ -498,6 +551,7 @@
         document.body.appendChild(panel);
         document.body.appendChild(handle);
         watchLimit();
+        watchDialogs();
     }
     if (document.body) {
         mount();
