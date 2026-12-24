@@ -9,6 +9,9 @@ import java.nio.charset.Charset;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /**
  * Локальное дополнение русского перевода UI opencode.
  *
@@ -45,6 +48,82 @@ public final class I18nPatch {
     /** Чанк русской локали: /_assets/ru-<hash>.js (базовый и feature-словари). */
     public static boolean isRussianChunk(String path) {
         return path != null && path.startsWith("/_assets/ru-") && path.endsWith(".js");
+    }
+
+    /**
+     * Локаль нового UI opencode 2.6+: /i18n/ru.json — JSON-массив
+     * [hash, небольшой словарь, массив строк перевода].
+     */
+    public static boolean isRussianJson(String path) {
+        return path != null && (path.equals("/i18n/ru.json") || path.endsWith("/i18n/ru.json"));
+    }
+
+    /** Индексы ru.json 2.6.7 с подтверждёнными дефектами перевода. */
+    private static final int RU_JSON_GARBAGE_1 = 579;
+    private static final int RU_JSON_GARBAGE_2 = 631;
+    private static final int RU_JSON_LSP = 1681; // было «ЛСП»
+    private static final int RU_JSON_MCP = 3053; // было «МКП»
+
+    /**
+     * Чинит русскую локаль нового UI: убирает две мусорные строки (вместо них
+     * ставит null, чтобы сработал штатный откат) и возвращает термины MCP/LSP
+     * латиницей (аналог i18n_ru_override.json для старого UI).
+     *
+     * Замены делаются только если в исходном файле ожидаемое значение —
+     * при обновлении opencode с другим порядком строк патч не навредит.
+     */
+    public static String applyRussianJson(String original) {
+        if (original == null || original.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONArray root = new JSONArray(original);
+            if (root.length() < 3) {
+                return null;
+            }
+            Object raw = root.opt(2);
+            if (!(raw instanceof JSONArray)) {
+                return null;
+            }
+            JSONArray strings = (JSONArray) raw;
+            int changed = 0;
+            changed += dropGarbage(strings, RU_JSON_GARBAGE_1);
+            changed += dropGarbage(strings, RU_JSON_GARBAGE_2);
+            changed += replaceExact(strings, RU_JSON_LSP, "ЛСП", "LSP");
+            changed += replaceExact(strings, RU_JSON_MCP, "МКП", "MCP");
+            if (changed == 0) {
+                return original;
+            }
+            Log.i(TAG, "i18n: ru.json исправлен, замен " + changed);
+            return root.toString();
+        } catch (Exception e) {
+            Log.w(TAG, "i18n: не удалось разобрать ru.json: " + e);
+            return null;
+        }
+    }
+
+    private static int dropGarbage(JSONArray strings, int index) throws Exception {
+        if (index < 0 || index >= strings.length()) {
+            return 0;
+        }
+        Object value = strings.opt(index);
+        if (value instanceof String && ((String) value).startsWith("mofff")) {
+            strings.put(index, JSONObject.NULL);
+            return 1;
+        }
+        return 0;
+    }
+
+    private static int replaceExact(JSONArray strings, int index, String expected, String replacement) throws Exception {
+        if (index < 0 || index >= strings.length()) {
+            return 0;
+        }
+        Object value = strings.opt(index);
+        if (expected.equals(value)) {
+            strings.put(index, replacement);
+            return 1;
+        }
+        return 0;
     }
 
     /** Наши переводы как JSON-объект (читается из assets один раз). */

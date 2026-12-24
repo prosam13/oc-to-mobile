@@ -85,6 +85,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             new java.util.concurrent.ConcurrentHashMap<>();
     /** Чанки локали, которые патчить не нужно (feature-словари с плоскими ключами). */
     private final java.util.Set<String> i18nSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Пропатченные байты app_bg.wasm: url -> wasm (патчится один раз). */
+    private final java.util.concurrent.ConcurrentHashMap<String, byte[]> wasmCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** URL app_bg.wasm, которые патчить не нужно/не получилось — отдаём сетью. */
+    private final java.util.Set<String> wasmSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Шаблон assets/projects_seed.js (подстановка проектов сервера в localStorage). */
     private String projectSeedJs = null;
 
@@ -628,6 +633,26 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUserAgentString(s.getUserAgentString() + " OCtoMobile/" + AppConfig.versionName(this));
 
+        // Запросы под управлением Service Worker (opencode отдаёт /i18n/ru.json
+        // через SW-кэш) не проходят через WebViewClient.shouldInterceptRequest,
+        // поэтому патч русской локали нужно перехватывать и здесь. Оригинал
+        // interceptRussianChunk тянет напрямую через HttpProbe, рекурсии нет.
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(
+                    new android.webkit.ServiceWorkerClient() {
+                        @Override
+                        public android.webkit.WebResourceResponse shouldInterceptRequest(
+                                android.webkit.WebResourceRequest request) {
+                            android.webkit.WebResourceResponse wasmResp =
+                                    interceptAppWasm(request.getUrl());
+                            return wasmResp != null ? wasmResp
+                                    : interceptRussianChunk(request.getUrl());
+                        }
+                    });
+        } catch (Exception e) {
+            Log.w(TAG, "не удалось установить ServiceWorkerClient: " + e);
+        }
+
         web.setBackgroundColor(0xFF0D1117);
         web.addJavascriptInterface(new WebBridge(this), "OCMobile");
         web.setWebChromeClient(new WebChromeClient() {
@@ -703,7 +728,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return seed;
                 }
                 android.webkit.WebResourceResponse pick = interceptPickScript(uri);
-                return pick != null ? pick : interceptRussianChunk(uri);
+                if (pick != null) {
+                    return pick;
+                }
+                android.webkit.WebResourceResponse wasmResp = interceptAppWasm(uri);
+                return wasmResp != null ? wasmResp : interceptRussianChunk(uri);
             }
 
             @Override
@@ -727,7 +756,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return seed;
                 }
                 android.webkit.WebResourceResponse pick = interceptPickScript(uri);
-                return pick != null ? pick : interceptRussianChunk(uri);
+                if (pick != null) {
+                    return pick;
+                }
+                android.webkit.WebResourceResponse wasmResp = interceptAppWasm(uri);
+                return wasmResp != null ? wasmResp : interceptRussianChunk(uri);
             }
 
             @Override
@@ -762,6 +795,28 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return;
                 }
                 Log.i(TAG, "page finished: " + url);
+                // Одноразово при смене версии сборки сбрасываем web-кэши: Service Worker
+                // может отдать старый ru.json в обход перехвата, а contributions плагинов
+                // кэшируются по hash и после обновления показывают старые строки.
+                // PREF пишем сразу, чтобы не зациклиться на reload-ах.
+                try {
+                    android.content.SharedPreferences prefs =
+                            getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE);
+                    int vc = AppConfig.versionCode(MainActivity.this);
+                    if (vc > 0 && prefs.getInt(AppConfig.PREF_LAST_SEEN_VC, 0) < vc) {
+                        prefs.edit().putInt(AppConfig.PREF_LAST_SEEN_VC, vc).apply();
+                        Log.i(TAG, "версия сборки обновилась до " + vc + ": сбрасываю web-кэши");
+                        view.evaluateJavascript(
+                                "(async()=>{try{localStorage.removeItem('rune.dev:plugins.contributions');"
+                                        + "const ks=await caches.keys();for(const k of ks)await caches.delete(k);"
+                                        + "const rs=await navigator.serviceWorker.getRegistrations();"
+                                        + "for(const r of rs)await r.unregister();}catch(e){}"
+                                        + "setTimeout(()=>location.reload(),250);})()",
+                                null);
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "сброс web-кэшей при обновлении не удался: " + e.getMessage());
+                }
                 restoringPage = false;
                 autoconnect(url);
                 // Выбор папки — только для локального сервера: у удалённого пути чужие,
@@ -1117,49 +1172,100 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     }
 
     /**
-     * Дополняет чанк русской локали нашими переводами (см. I18nPatch).
-     * Оригинал берём с того же адреса с Basic-авторизацией, поэтому чужие
-     * строки всегда актуальны, а патч добавляет только отсутствующие ключи.
+     * Дополняет русскую локаль нашими переводами (см. I18nPatch).
+     * Поддерживает старый UI 2.3.x (JS-чанки /_assets/ru-*.js) и новый
+     * Rust/WASM UI 2.6+ (/i18n/ru.json). Оригинал берём с того же адреса
+     * с Basic-авторизацией, поэтому чужие строки всегда актуальны.
      */
     private android.webkit.WebResourceResponse interceptRussianChunk(Uri uri) {
         if (uri == null) {
             return null;
         }
         String path = uri.getPath();
-        if (!I18nPatch.isRussianChunk(path)) {
-            return null;
-        }
-        String json = I18nPatch.json(this);
-        // Принудительные переопределения (MCP/LSP): работают даже если основного патча нет.
-        String overrides = I18nPatch.overrides(this);
-        if (json == null && overrides == null) {
+        boolean ruJson = I18nPatch.isRussianJson(path);
+        boolean legacy = !ruJson && I18nPatch.isRussianChunk(path);
+        if (!ruJson && !legacy) {
             return null;
         }
         String url = uri.toString();
         if (i18nSkip.contains(url)) {
             return null;
         }
-        String js = i18nCache.get(url);
-        if (js == null) {
+        String body = i18nCache.get(url);
+        if (body == null) {
             String original = HttpProbe.get(url, serverPassword());
             if (original == null) {
                 Log.w(TAG, "i18n: оригинал недоступен, отдаём как есть: " + path);
                 return null;
             }
-            js = I18nPatch.apply(original, json, overrides);
-            if (js == null) {
-                // Feature-чанк локали: плоский словарь своего namespace, патч не нужен —
-                // запоминаем и больше не трогаем, WebView загрузит ресурс сам.
+            if (ruJson) {
+                body = I18nPatch.applyRussianJson(original);
+            } else {
+                String json = I18nPatch.json(this);
+                // Принудительные переопределения (MCP/LSP): работают даже если основного патча нет.
+                String overrides = I18nPatch.overrides(this);
+                if (json == null && overrides == null) {
+                    return null;
+                }
+                body = I18nPatch.apply(original, json, overrides);
+            }
+            if (body == null) {
+                // Не смогли разобрать/пропатчить ресурс — запоминаем и отдаём как есть,
+                // чтобы не дёргать сервер на каждый запрос.
                 i18nSkip.add(url);
                 return null;
             }
-            i18nCache.put(url, js);
+            i18nCache.put(url, body);
             java.nio.charset.Charset utf8 = java.nio.charset.Charset.forName("UTF-8");
             Log.i(TAG, "i18n: патч применён к " + path + " (" + original.getBytes(utf8).length + " -> "
-                    + js.getBytes(utf8).length + " байт)");
+                    + body.getBytes(utf8).length + " байт)");
         }
-        return new android.webkit.WebResourceResponse("application/javascript", "UTF-8",
-                new java.io.ByteArrayInputStream(js.getBytes(java.nio.charset.Charset.forName("UTF-8"))));
+        String mime = ruJson ? "application/json" : "application/javascript";
+        return new android.webkit.WebResourceResponse(mime, "UTF-8",
+                new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.Charset.forName("UTF-8"))));
+    }
+
+    /**
+     * Патчит каталоги плагинов в app_bg.wasm (см. PluginCatalogPatch): оригинал
+     * тянем с того же адреса через HttpProbe.getBytes, патчим один раз на URL
+     * и кэшируем. При ошибке/пустом теле — null (отдать оригинал сетью) и skip.
+     */
+    private android.webkit.WebResourceResponse interceptAppWasm(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String path = uri.getPath();
+        if (path == null || !path.endsWith("/app_bg.wasm")) {
+            return null;
+        }
+        String url = uri.toString();
+        if (wasmSkip.contains(url)) {
+            return null;
+        }
+        byte[] body = wasmCache.get(url);
+        if (body == null) {
+            byte[] original = HttpProbe.getBytes(url, serverPassword());
+            if (original == null || original.length == 0) {
+                Log.w(TAG, "wasm: оригинал недоступен, отдаём как есть: " + path);
+                wasmSkip.add(url);
+                return null;
+            }
+            try {
+                body = PluginCatalogPatch.apply(original, getApplicationContext());
+            } catch (Exception e) {
+                Log.w(TAG, "wasm: патч не применён: " + e);
+                body = null;
+            }
+            if (body == null || body.length == 0) {
+                wasmSkip.add(url);
+                return null;
+            }
+            wasmCache.put(url, body);
+            Log.i(TAG, "wasm: патч применён к " + path + " (" + original.length + " -> "
+                    + body.length + " байт)");
+        }
+        return new android.webkit.WebResourceResponse("application/wasm", "UTF-8",
+                new java.io.ByteArrayInputStream(body));
     }
 
     /** Возвращает true, если ссылку надо открыть вне приложения. */
@@ -1217,10 +1323,55 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         if (url == null || url.isEmpty()) {
             return;
         }
+        // opencode 2.6.7 не принимает старый способ входа через форму: веб-UI
+        // авторизуется одноразовой pairing-ссылкой /auth/connect/<code>
+        // (сервер выпускает код по POST /api/pair с Basic-паролем). Код
+        // запрашиваем в фоне, затем открываем ссылку — UI сам погасит её
+        // и сохранит сессионный токен. Для старого сервера /api/pair вернёт
+        // ошибку/404, и мы просто грузим url как раньше.
+        Uri parsed = Uri.parse(url);
+        String path = parsed.getPath();
+        boolean authConnect = path != null && path.startsWith("/auth/connect/");
+        final String pass = serverPassword();
+        if (!authConnect && pass != null && !pass.isEmpty()) {
+            final String base = activeBaseUrl();
+            if (base != null && !base.isEmpty()) {
+                new Thread(() -> {
+                    final String pair = HttpProbe.pairCode(base, pass);
+                    runOnUiThread(() -> {
+                        if (pair != null && !pair.isEmpty()) {
+                            Log.i(TAG, "pair: код получен, открываю auth/connect");
+                            loadServerPage(trimSlash(base) + "/auth/connect/" + pair);
+                        } else {
+                            loadServerPage(url);
+                        }
+                    });
+                }, "ocm-pair").start();
+                return;
+            }
+        }
+        loadServerPage(url);
+    }
+
+    private void loadServerPage(String url) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
         serversScreen = false;
         serverPageLoaded = false;
         lastLoadedUrl = url;
         web.loadUrl(url);
+    }
+
+    /** Базовый URL активного сервера для /api/pair (локальный рантайм или внешний профиль). */
+    private String activeBaseUrl() {
+        if (ServerStore.isLocalActive(this)) {
+            int port = getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE)
+                    .getInt(AppConfig.PREF_LAST_PORT, 0);
+            return port > 0 ? "http://127.0.0.1:" + port : "";
+        }
+        String url = ServerStore.activeUrl(this);
+        return url == null ? "" : url;
     }
 
     /**

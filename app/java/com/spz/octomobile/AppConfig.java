@@ -19,6 +19,19 @@ public final class AppConfig {
         }
     }
 
+    /** Код версии приложения из манифеста (versionCode задаёт сборка). */
+    public static int versionCode(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode;
+        } catch (Exception e) {
+            Log.w("OCMobile", "versionCode недоступен: " + e.getMessage());
+            return 0;
+        }
+    }
+
+    /** Ключ prefs: последняя виденная версия сборки (для одноразовой очистки web-кэшей при обновлении). */
+    public static final String PREF_LAST_SEEN_VC = "last_seen_vc";
+
     /** Таймаут ожидания готовности сервера. */
     public static final long READY_TIMEOUT_MS = 60_000L;
 

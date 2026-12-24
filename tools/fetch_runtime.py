@@ -2,30 +2,30 @@
 # -*- coding: utf-8 -*-
 """Собирает офлайн-payload рантайма для OC to Mobile (ARM64) в app/assets/runtime/<abi>/.
 
-Запускается на ПК. Качает:
-  1. Termux bootstrap (github releases)
-  2. proot, libtalloc, libandroid-shmem из termux-main apt-репозитория
-Локально копирует уже распакованный opencode-сервер из _work/stage0/.
+PoC opencode 2.6.7: официальные Termux-пакеты (opencode, bun, ripgrep, libc++, libicu,
+pcre2) + proot/libtalloc/libandroid-shmem из termux-main и Termux bootstrap.
 
-Только stdlib. Python 3.10+.
+Запускается на ПК. Только stdlib. Python 3.10+.
 """
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
 import lzma
 import shutil
-import stat
 import sys
 import tarfile
+import tempfile
 import urllib.request
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOWNLOADS = ROOT / "_work" / "downloads"
-STAGE0 = ROOT.resolve().parent / "stage0" / "extracted" / "data" / "data" / "com.termux" / "files" / "usr"
+DOWNLOADS = ROOT.resolve().parent / "downloads"
+DEB_DIR = DOWNLOADS / "termux267"
 OUT = ROOT / "app" / "assets" / "runtime"
 
 BOOTSTRAP_URL = "https://github.com/termux/termux-packages/releases/latest/download/bootstrap-aarch64.zip"
@@ -35,7 +35,16 @@ APT_ROOTS = [
     "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main",
 ]
 
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) fetch_runtime.py/1.0"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) fetch_runtime.py/2.0"
+
+# Абсолютный префикс внутри Termux-сборки JS и реальный путь приложения.
+# Context.getFilesDir() на Android — /data/user/0/<pkg>/files (getAbsolutePath не
+# канонизирует симлинк /data/data), поэтому GuestShell привязывает именно этот $F.
+TERMUX_PREFIX = "/data/data/com.termux/files/usr"
+APP_PREFIX = "/data/user/0/com.spz.octomobile/files/usr"
+
+# Единственная библиотека libopentui под Android aarch64/bionic в пакете opencode 2.6.7.
+OPENTUI_KEEP = "libopentui-9zg1h6k6.so"
 
 
 def http_get(url: str, timeout: int = 120) -> bytes:
@@ -45,7 +54,7 @@ def http_get(url: str, timeout: int = 120) -> bytes:
 
 
 def http_download(url: str, dest: Path, expected_sha256: str | None = None, force: bool = False) -> Path:
-    """Скачивает в кэш _work/downloads/, повторный запуск не качает заново."""
+    """Скачивает в кэш _work/downloads/termux267/, повторный запуск не качает заново."""
     if dest.exists() and not force:
         if expected_sha256 is None:
             print(f"  [кэш] {dest.name} ({dest.stat().st_size} байт)")
@@ -55,7 +64,7 @@ def http_download(url: str, dest: Path, expected_sha256: str | None = None, forc
             return dest
         print(f"  [кэш битый] {dest.name} — перекачиваю")
         dest.unlink()
-    DOWNLOADS.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     print(f"  [скачаю] {url}")
     data = http_get(url, timeout=600)
     tmp = dest.with_suffix(dest.suffix + ".part")
@@ -97,9 +106,7 @@ def fetch_bootstrap(force: bool) -> tuple[Path, str, str]:
     except SystemExit:
         raise
     except Exception as e:
-        # Попробуем прямой URL; если и он 404 — падаем.
         try:
-            http_get(BOOTSTRAP_URL).close() if False else None  # пробная проверка ниже
             req = urllib.request.Request(BOOTSTRAP_URL, headers={"User-Agent": USER_AGENT})
             urllib.request.urlopen(req, timeout=30).close()
         except Exception as e2:
@@ -122,7 +129,6 @@ def fetch_packages_index(force: bool) -> tuple[str, str]:
             if name.endswith(".xz"):
                 text = lzma.decompress(raw).decode("utf-8")
             elif name.endswith(".gz"):
-                import gzip
                 text = gzip.decompress(raw).decode("utf-8")
             else:
                 text = raw.decode("utf-8")
@@ -159,7 +165,7 @@ def fetch_deb(pkgs: dict[str, dict[str, str]], root: str, pkg: str, force: bool)
         raise SystemExit(f"ОШИБКА: у пакета {pkg} нет поля Filename в индексе")
     url = f"{root}/{filename}"
     version = info.get("Version", "?")
-    p = http_download(url, DOWNLOADS / Path(filename).name, force=force)
+    p = http_download(url, DEB_DIR / Path(filename).name, force=force)
     return p, url, version
 
 
@@ -182,7 +188,6 @@ def extract_deb_member(deb: Path, member_prefixes: tuple[str, ...]) -> dict[str,
         body = raw[pos + 60: pos + 60 + size]
         pos += 60 + size + (size % 2)
         members[name] = body
-    # имя data-члена: точное, либо GNU-стиль "data.tar.xz/"
     data_name = None
     for cand in ("data.tar.xz", "data.tar.gz", "data.tar.zst", "data.tar"):
         if cand in members:
@@ -198,7 +203,7 @@ def extract_deb_member(deb: Path, member_prefixes: tuple[str, ...]) -> dict[str,
         raise SystemExit(f"ОШИБКА: в {deb.name} нет data.tar.xz/.gz/.zst. Члены архива: {names}")
     data = members[data_name]
     if data_name.rstrip("/").endswith(".zst") or data[:4] == b"\x28\xb5\x2f\xfd":
-        raise SystemExit("ОШИБКА: data.tar.zst (zstd) — stdlib не умеет zstd. Скачайте zstandard или используйте deb со сжатием xz/gz.")
+        raise SystemExit("ОШИБКА: data.tar.zst (zstd) — stdlib не умеет zstd. Нужен deb со сжатием xz/gz.")
     tiob = io.BytesIO(data)
     out: dict[str, bytes] = {}
     with tarfile.open(fileobj=tiob, mode="r:*") as tf:
@@ -226,6 +231,7 @@ def extract_deb_member(deb: Path, member_prefixes: tuple[str, ...]) -> dict[str,
                     raise SystemExit(f"ОШИБКА: симлинк {name} -> {target}: цель не найдена в архиве")
                 name, m = nxt, entries[nxt]
             raise SystemExit(f"ОШИБКА: слишком длинная цепочка симлинков у {name}")
+
         for m in tf.getmembers():
             norm = m.name.lstrip("./")
             if any(norm == p or norm.startswith(p + "/") for p in member_prefixes):
@@ -237,8 +243,8 @@ def extract_deb_member(deb: Path, member_prefixes: tuple[str, ...]) -> dict[str,
 
 
 def pick_from_tar(tar_files: dict[str, bytes], wanted: str) -> bytes:
-    """Ищем точный путь ./data/.../<wanted>, затем любой суффикс-матч. Учёт симлинков сделан в resolve()."""
-    exact = f"./data/data/com.termux/files/usr/{wanted}"
+    """Ищем путь .../<wanted> среди распакованных файлов deb."""
+    exact = f"data/data/com.termux/files/usr/{wanted}"
     if exact in tar_files:
         return tar_files[exact]
     for k, v in tar_files.items():
@@ -258,8 +264,48 @@ def check_elf(name: str, data: bytes) -> None:
         raise SystemExit(f"ОШИБКА: {name} — не AArch64 (e_machine=0x{e_machine:X}, ожидалось 0xB7)")
 
 
+def add_zip_entry(zf: zipfile.ZipFile, rel: str, data: bytes, mode: int = 0o644) -> None:
+    zi = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+    zi.compress_type = zipfile.ZIP_DEFLATED
+    zi.create_system = 3  # Unix
+    zi.external_attr = (0o100000 | (mode & 0o7777)) << 16
+    zf.writestr(zi, data)
+
+
+def build_opencode_js_zip(opencode_lib: dict[str, bytes], dest_zip: Path) -> tuple[int, int]:
+    """Собирает lib/opencode/* (JS + нужные ассеты) с переписанным префиксом пути."""
+    prefix = TERMUX_PREFIX.encode("ascii")
+    app_prefix = APP_PREFIX.encode("ascii")
+    lib_prefix = "data/data/com.termux/files/usr/lib/opencode/"
+    rewritten = 0
+    entries = 0
+    with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for key in sorted(opencode_lib):
+            if not key.startswith(lib_prefix):
+                continue
+            rel_inside = key[len(lib_prefix):]
+            if not rel_inside or "/" in rel_inside:
+                continue
+            base = rel_inside
+            if base.startswith("opencode-pty-"):
+                continue  # отдельный бинарник server/opencode-pty
+            if base.startswith("libopentui-") and base != OPENTUI_KEEP:
+                continue  # x86_64/glibc-варианты и прочие платформы
+            if base.startswith("opentui-"):
+                continue  # windows dll
+            data = opencode_lib[key]
+            if base.endswith(".js"):
+                cnt = data.count(prefix)
+                if cnt:
+                    data = data.replace(prefix, app_prefix)
+                    rewritten += cnt
+            add_zip_entry(zf, f"lib/opencode/{base}", data, 0o644)
+            entries += 1
+    return entries, rewritten
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Сборка офлайн-payload рантайма OC to Mobile")
+    ap = argparse.ArgumentParser(description="Сборка офлайн-payload рантайма OC to Mobile (opencode 2.6.7 PoC)")
     ap.add_argument("--abi", default="arm64-v8a")
     ap.add_argument("--force", action="store_true", help="перекачать из кэша")
     args = ap.parse_args()
@@ -269,16 +315,21 @@ def main() -> None:
     print(f"== Сборка payload: {abi} ==")
 
     # --- bootstrap ---
-    print("[1/4] Termux bootstrap")
+    print("[1/5] Termux bootstrap")
     bootstrap_path, bootstrap_url, bootstrap_version = fetch_bootstrap(args.force)
 
     # --- apt индекс + пакеты ---
-    print("[2/4] Termux-пакеты (proot, libtalloc, libandroid-shmem)")
+    print("[2/5] Termux-пакеты (proot, libtalloc, libandroid-shmem, opencode, bun, ripgrep, libc++, libicu, pcre2)")
     root, index_text = fetch_packages_index(args.force)
     pkgs = parse_packages(index_text)
+    deb_pkgs = [
+        "proot", "libtalloc", "libandroid-shmem",
+        "opencode", "bun", "ripgrep", "libc++", "libicu", "pcre2",
+    ]
     deb_paths: dict[str, tuple[Path, str, str | None]] = {}
-    for pkg in ("proot", "libtalloc", "libandroid-shmem"):
+    for pkg in deb_pkgs:
         deb_paths[pkg] = fetch_deb(pkgs, root, pkg, args.force)
+        print(f"  {pkg}: {deb_paths[pkg][2]}")
 
     # --- выходной каталог ---
     if out_dir.exists():
@@ -304,8 +355,7 @@ def main() -> None:
         print(f"  + {rel}: {size} байт")
         files.append({"path": rel, "size": size, "sha256": sha256_file(dest)})
 
-    # bootstrap.zip как есть
-    print("[3/4] Сборка структуры")
+    print("[3/5] Сборка структуры")
     add_file("bootstrap.zip", None, src=bootstrap_path, mode=None)
 
     # proot
@@ -315,55 +365,112 @@ def main() -> None:
         "data/data/com.termux/files/usr/libexec",
     ))
     add_file("bin/proot", pick_from_tar(proot_tar, "bin/proot"), mode=0o700)
-    # без лоадера proot не запускается: PROOT_LOADER/PROOT_LOADER_32 в oc-shell
     add_file("libexec/proot/loader", pick_from_tar(proot_tar, "libexec/proot/loader"), mode=0o700)
     add_file("libexec/proot/loader32", pick_from_tar(proot_tar, "libexec/proot/loader32"), mode=0o700)
 
-    # libtalloc — может быть симлинком (libtalloc.so.2 -> libtalloc.so.2.x.y.z)
-    talloc_tar = extract_deb_member(deb_paths["libtalloc"][0], ("data/data/com.termux/files/usr/lib",))
+    # libtalloc (может быть симлинком — extract_deb_member разворачивает)
+    talloc_tar = extract_deb_member(deb_paths["libtalloc"][0], (
+        "data/data/com.termux/files/usr/lib/libtalloc.so.2",
+    ))
     add_file("lib/libtalloc.so.2", pick_from_tar(talloc_tar, "lib/libtalloc.so.2"))
 
     # libandroid-shmem
-    shmem_tar = extract_deb_member(deb_paths["libandroid-shmem"][0], ("data/data/com.termux/files/usr/lib",))
+    shmem_tar = extract_deb_member(deb_paths["libandroid-shmem"][0], (
+        "data/data/com.termux/files/usr/lib/libandroid-shmem.so",
+    ))
     add_file("lib/libandroid-shmem.so", pick_from_tar(shmem_tar, "lib/libandroid-shmem.so"))
 
-    # opencode — локальные файлы, не качаем
-    src_bin = STAGE0 / "bin" / "opencode"
-    src_lib = STAGE0 / "lib" / "opencode" / "libopencode-crhandler.so"
-    if not src_bin.is_file() or not src_lib.is_file():
-        raise SystemExit(f"ОШИБКА: локальный opencode не найден: {src_bin} / {src_lib}")
-    add_file("server/opencode", None, src=src_bin)
-    add_file("server/libopencode-crhandler.so", None, src=src_lib)
+    # libc++
+    libcxx_tar = extract_deb_member(deb_paths["libc++"][0], (
+        "data/data/com.termux/files/usr/lib/libc++_shared.so",
+    ))
+    add_file("lib/libc++_shared.so", pick_from_tar(libcxx_tar, "lib/libc++_shared.so"))
 
-    # Демон терминала opencode-pty: в бандле он лежит ELF-образом, но самораспаковка
-    # (/ $bunfs/...) на bionic не работает — кладём отдельным файлом для OPENCODE_PTY_BIN.
-    src_pty = STAGE0 / "opencode-pty-0.6.0"
-    if src_pty.is_file():
-        add_file("server/opencode-pty", None, src=src_pty)
-    else:
-        print(f"  ! opencode-pty не найден: {src_pty} — терминал работать не будет")
+    # libicu: распаковываем версионированные .so.79.1 под именами SONAME .so.79
+    icu_tar = extract_deb_member(deb_paths["libicu"][0], (
+        "data/data/com.termux/files/usr/lib/libicudata.so.79.1",
+        "data/data/com.termux/files/usr/lib/libicui18n.so.79.1",
+        "data/data/com.termux/files/usr/lib/libicuuc.so.79.1",
+    ))
+    add_file("lib/libicudata.so.79", pick_from_tar(icu_tar, "lib/libicudata.so.79.1"))
+    add_file("lib/libicui18n.so.79", pick_from_tar(icu_tar, "lib/libicui18n.so.79.1"))
+    add_file("lib/libicuuc.so.79", pick_from_tar(icu_tar, "lib/libicuuc.so.79.1"))
+
+    # pcre2 (для rg)
+    pcre_tar = extract_deb_member(deb_paths["pcre2"][0], (
+        "data/data/com.termux/files/usr/lib/libpcre2-8.so",
+    ))
+    add_file("lib/libpcre2-8.so", pick_from_tar(pcre_tar, "lib/libpcre2-8.so"))
+
+    # bun / ripgrep
+    bun_tar = extract_deb_member(deb_paths["bun"][0], (
+        "data/data/com.termux/files/usr/bin/bun",
+    ))
+    add_file("server/bun", pick_from_tar(bun_tar, "bin/bun"), mode=0o700)
+    rg_tar = extract_deb_member(deb_paths["ripgrep"][0], (
+        "data/data/com.termux/files/usr/bin/rg",
+    ))
+    add_file("server/rg", pick_from_tar(rg_tar, "bin/rg"), mode=0o700)
+
+    # opencode: JS + ассеты в zip, opencode-pty отдельным файлом
+    print("[4/5] opencode 2.6.7: JS/ассеты и opencode-pty")
+    opencode_lib = extract_deb_member(deb_paths["opencode"][0], (
+        "data/data/com.termux/files/usr/lib/opencode",
+    ))
+    pty_items = [(k, v) for k, v in opencode_lib.items()
+                 if k.rsplit("/", 1)[-1].startswith("opencode-pty-")]
+    if not pty_items:
+        raise SystemExit("ОШИБКА: в пакете opencode не найден opencode-pty-*")
+    pty_name, pty_data = sorted(pty_items)[0]
+    print(f"  pty: {pty_name.rsplit('/', 1)[-1]} ({len(pty_data)} байт)")
+    add_file("server/opencode-pty", pty_data, mode=0o700)
+
+    with tempfile.TemporaryDirectory() as td:
+        zip_path = Path(td) / "opencode-js.zip"
+        entries, rewritten = build_opencode_js_zip(opencode_lib, zip_path)
+        print(f"  opencode-js.zip: файлов {entries}, замен префикса {rewritten}")
+        if rewritten == 0:
+            raise SystemExit("ОШИБКА: не заменено ни одного Termux-префикса в JS")
+        add_file("server/opencode-js.zip", None, src=zip_path, mode=0o644)
 
     # --- ELF проверка ---
-    print("[4/4] Проверка ELF (aarch64, 64-bit)")
-    elf_files = ["bin/proot", "libexec/proot/loader", "lib/libtalloc.so.2", "lib/libandroid-shmem.so", "server/opencode", "server/libopencode-crhandler.so"]
-    if (out_dir / "server/opencode-pty").is_file():
-        elf_files.append("server/opencode-pty")
+    print("[5/5] Проверка ELF (aarch64, 64-bit)")
+    elf_files = [
+        "bin/proot", "libexec/proot/loader",
+        "lib/libtalloc.so.2", "lib/libandroid-shmem.so",
+        "lib/libc++_shared.so", "lib/libicudata.so.79", "lib/libicui18n.so.79",
+        "lib/libicuuc.so.79", "lib/libpcre2-8.so",
+        "server/bun", "server/rg", "server/opencode-pty",
+    ]
     for rel in elf_files:
         check_elf(rel, (out_dir / rel).read_bytes())
         print(f"  [elf ok] {rel}")
 
     # --- манифест ---
+    def ver(pkg: str) -> str:
+        return deb_paths[pkg][2] or deb_paths[pkg][1]
+
     manifest = {
         "abi": abi,
         "created": datetime.now(timezone.utc).isoformat(),
         "sources": {
             "bootstrap": {"url": bootstrap_url, "version": bootstrap_version},
             "packages": {
-                "proot": deb_paths["proot"][2] or deb_paths["proot"][1],
-                "libtalloc": deb_paths["libtalloc"][2] or deb_paths["libtalloc"][1],
-                "libandroid-shmem": deb_paths["libandroid-shmem"][2] or deb_paths["libandroid-shmem"][1],
+                "proot": ver("proot"),
+                "libtalloc": ver("libtalloc"),
+                "libandroid-shmem": ver("libandroid-shmem"),
+                "opencode": ver("opencode"),
+                "bun": ver("bun"),
+                "ripgrep": ver("ripgrep"),
+                "libc++": ver("libc++"),
+                "libicu": ver("libicu"),
+                "pcre2": ver("pcre2"),
             },
-            "server": {"version": "2.3.2", "origin": "Hope2333/opencode-termux Push261128"},
+            "server": {
+                "version": "2.6.7",
+                "origin": "Termux opencode_2.6.7_aarch64.deb (bun 1.5.0)",
+                "pty": pty_name.rsplit("/", 1)[-1],
+            },
         },
         "files": files,
     }

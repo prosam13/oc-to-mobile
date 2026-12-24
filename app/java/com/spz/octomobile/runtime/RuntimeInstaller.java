@@ -148,9 +148,16 @@ public final class RuntimeInstaller {
             return lastError;
         }
         boolean markerMatches = marker.isFile() && payload.equals(readFile(marker));
-        boolean binariesOk = new File(paths.runtime, "opencode").isFile()
+        boolean binariesOk = new File(paths.runtime, "bun").isFile()
+                && new File(paths.runtime, "rg").isFile()
                 && new File(paths.runtime, "proot").isFile()
+                && new File(paths.runtime, "libc++_shared.so").isFile()
+                && new File(paths.runtime, "libicudata.so.79").isFile()
+                && new File(paths.runtime, "libicui18n.so.79").isFile()
+                && new File(paths.runtime, "libicuuc.so.79").isFile()
+                && new File(paths.runtime, "libpcre2-8.so").isFile()
                 && new File(paths.usr, "bin/sh").exists()
+                && new File(paths.usr, "lib/opencode/index.js").isFile()
                 // демон терминала: если ассет есть в сборке, он должен лежать и на диске,
                 // иначе установка считается неполной (иначе после обновления
                 // приложения без переустановки рантайма терминал останется сломан).
@@ -210,19 +217,38 @@ public final class RuntimeInstaller {
                 }
             }
 
-            lastStage = "бинарник сервера";
-            File server = new File(paths.runtime, "opencode");
             String machine = expectedMachine();
-            ZipExtract.copyAsset(assets, asset("server/opencode"), server, machine);
-            ProcessUtil.executable(server);
-            try {
-                ZipExtract.copyAsset(assets, asset("server/libopencode-crhandler.so"),
-                        new File(paths.runtime, "libopencode-crhandler.so"), machine);
-            } catch (IOException e) {
-                lastError = "в payload нет libopencode-crhandler.so — сервер упадёт по SIGSYS (close_range): "
-                        + e.getMessage();
-                return lastError;
+
+            lastStage = "библиотеки opencode 2.6.7";
+            String[] runtimeLibs = {
+                    "libc++_shared.so", "libicudata.so.79", "libicui18n.so.79",
+                    "libicuuc.so.79", "libpcre2-8.so"
+            };
+            for (String lib : runtimeLibs) {
+                ZipExtract.copyAsset(assets, asset("lib/" + lib), new File(paths.runtime, lib), null);
             }
+
+            // сносим бинарник и шим старого сервера Hope2333 (2.3.2), если остались от прошлой версии
+            lastStage = "очистка старого сервера";
+            new File(paths.runtime, "opencode").delete();
+            new File(paths.runtime, "libopencode-crhandler.so").delete();
+
+            lastStage = "установка bun";
+            File bun = new File(paths.runtime, "bun");
+            ZipExtract.copyAsset(assets, asset("server/bun"), bun, machine);
+            ProcessUtil.executable(bun);
+
+            lastStage = "установка ripgrep";
+            File rg = new File(paths.runtime, "rg");
+            ZipExtract.copyAsset(assets, asset("server/rg"), rg, machine);
+            ProcessUtil.executable(rg);
+
+            lastStage = "распаковка opencode 2.6.7";
+            File opencodeZip = copyAssetToFile(asset("server/opencode-js.zip"),
+                    new File(paths.tmp, "opencode-js.zip"));
+            ZipExtract.Result opencodeResult = ZipExtract.extract(opencodeZip, paths.usr);
+            Log.i(TAG, "opencode JS распакован в " + paths.usr + ": " + opencodeResult);
+            opencodeZip.delete();
 
             // Демон терминала: opencode не может распаковать его из себя на bionic,
             // поэтому он приезжает отдельным файлом и передаётся через OPENCODE_PTY_BIN.
@@ -240,8 +266,12 @@ public final class RuntimeInstaller {
                 lastError = "proot не является " + machine + "-ELF";
                 return lastError;
             }
-            if (!Elf.check(server, machine)) {
-                lastError = "opencode не является " + machine + "-ELF";
+            if (!Elf.check(bun, machine)) {
+                lastError = "bun не является " + machine + "-ELF";
+                return lastError;
+            }
+            if (!Elf.check(rg, machine)) {
+                lastError = "rg не является " + machine + "-ELF";
                 return lastError;
             }
 

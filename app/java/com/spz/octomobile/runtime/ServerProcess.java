@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 public final class ServerProcess {
 
     private static final String TAG = "OCMobile";
-    private static final String BINARY = "opencode";
+    private static final String BINARY = "bun";
     private static final int MAX_LOG_BYTES = 2 * 1024 * 1024;
     private static final int START_ATTEMPTS = 2;
 
@@ -125,10 +125,18 @@ public final class ServerProcess {
     private String tryStart(File binary, int chosenPort, String password, String shell) throws IOException {
         writeServiceJson(chosenPort, password);
 
+        String usr = paths.usr.getAbsolutePath();
         List<String> cmd = new ArrayList<String>();
         cmd.add(binary.getAbsolutePath());
+        cmd.add("--smol");
+        cmd.add("--no-install");
+        cmd.add("--no-env-file");
+        cmd.add("--no-warnings");
+        cmd.add("--config=" + usr + "/lib/opencode/bunfig.toml");
+        cmd.add("--user-agent=opencode/latest/2.6.7/cli");
+        cmd.add(usr + "/lib/opencode/index.js");
         cmd.add("serve");
-        // --service заставляет 2.1.4 брать hostname/port/password из service.json
+        // --service заставляет сервер брать hostname/port/password из service.json
         // и работать без интерактивного TUI (рецепт рабочего референса).
         cmd.add("--service");
         cmd.add("--port");
@@ -141,11 +149,13 @@ public final class ServerProcess {
         Map<String, String> env = pb.environment();
         env.put("HOME", paths.home.getAbsolutePath());
         env.put("TMPDIR", paths.tmp.getAbsolutePath());
-        env.put("PREFIX", paths.files.getAbsolutePath());
+        env.put("PREFIX", paths.usr.getAbsolutePath());
         env.put("XDG_CONFIG_HOME", new File(paths.home, ".config").getAbsolutePath());
         env.put("XDG_DATA_HOME", new File(paths.home, ".local/share").getAbsolutePath());
-        env.put("PATH", paths.usr.getAbsolutePath() + "/bin:/system/bin:/system/xbin");
+        env.put("PATH", paths.runtime.getAbsolutePath() + ":" + paths.usr.getAbsolutePath()
+                + "/bin:/system/bin:/system/xbin");
         env.put("SHELL", shell == null ? "/system/bin/sh" : shell);
+        env.put("OPENCODE_DISABLE_AUTOUPDATE", "1");
         env.put("OPENCODE_SERVER_PASSWORD", password);
         env.put("LANG", "en_US.UTF-8");
         env.put("TERM", "xterm-256color");

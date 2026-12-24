@@ -124,6 +124,40 @@ public final class HttpProbe {
     }
 
     /**
+     * Создаёт одноразовый код сопряжения для входа веб-UI opencode 2.6.7.
+     * POST /api/pair с Basic-авторизацией; ответ {"code":"...","expires_in":300}.
+     */
+    public static String pairCode(String baseUrl, String password) {
+        HttpURLConnection c = null;
+        try {
+            URL url = new URL(stripSlash(baseUrl) + "/api/pair");
+            c = (HttpURLConnection) url.openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setUseCaches(false);
+            c.setRequestProperty("Accept", "application/json");
+            if (password != null && !password.isEmpty()) {
+                c.setRequestProperty("Authorization", "Basic " + basic(user(), password));
+            }
+            int code = c.getResponseCode();
+            if (code == 200) {
+                String body = read(c.getInputStream());
+                return com.spz.octomobile.runtime.Json.str(body, "code");
+            }
+            Log.d(TAG, "/api/pair -> HTTP " + code);
+            return null;
+        } catch (IOException e) {
+            Log.d(TAG, "/api/pair: " + e);
+            return null;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    /**
      * Произвольный GET с Basic-авторизацией. Возвращает тело при 200, иначе null.
      * Используется для получения статики UI (чанки локали) перед её доработкой.
      */
@@ -151,6 +185,58 @@ public final class HttpProbe {
             if (c != null) {
                 c.disconnect();
             }
+        }
+    }
+
+    /**
+     * Байтовый аналог {@link #get(String, String)}: произвольный GET с
+     * Basic-авторизацией, тело при 200 возвращается сырыми байтами (без
+     * декодирования в строку), иначе null. Нужен для app_bg.wasm (29 МБ).
+     */
+    public static byte[] getBytes(String url, String password) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
+            c.setUseCaches(false);
+            if (password != null && !password.isEmpty()) {
+                c.setRequestProperty("Authorization", "Basic " + basic(user(), password));
+            }
+            int code = c.getResponseCode();
+            if (code == 200) {
+                return readBytes(c.getInputStream());
+            }
+            Log.d(TAG, "GET " + url + " -> HTTP " + code);
+            return null;
+        } catch (IOException e) {
+            Log.w(TAG, "GET " + url + ": " + e);
+            return null;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    /** Читает поток в byte[] чанками; при ошибке чтения — null. */
+    private static byte[] readBytes(InputStream in) {
+        if (in == null) {
+            return null;
+        }
+        try {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buf.write(chunk, 0, n);
+            }
+            return buf.toByteArray();
+        } catch (IOException e) {
+            return null;
+        } finally {
+            SessionStore.close(in);
         }
     }
 
