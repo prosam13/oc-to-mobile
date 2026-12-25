@@ -63,6 +63,13 @@ public final class I18nPatch {
     private static final int RU_JSON_GARBAGE_2 = 631;
     private static final int RU_JSON_LSP = 1681; // было «ЛСП»
     private static final int RU_JSON_MCP = 3053; // было «МКП»
+    // Бейдж бесплатности модели в футере и пикери: «Бесплатно» длинное и на
+    // узком экране перекрывает имя модели — оставляем короткое «Free».
+    private static final int RU_JSON_FREE_BADGE_1 = 750;
+    private static final int RU_JSON_FREE_BADGE_2 = 790;
+    // Подпись селектора варианта в футере: «По умолчанию» длинная, из-за неё
+    // кнопке модели достаётся мало места — сокращаем.
+    private static final int RU_JSON_VARIANT_DEFAULT = 192;
 
     /**
      * Чинит русскую локаль нового UI: убирает две мусорные строки (вместо них
@@ -91,6 +98,9 @@ public final class I18nPatch {
             changed += dropGarbage(strings, RU_JSON_GARBAGE_2);
             changed += replaceExact(strings, RU_JSON_LSP, "ЛСП", "LSP");
             changed += replaceExact(strings, RU_JSON_MCP, "МКП", "MCP");
+            changed += replaceExact(strings, RU_JSON_FREE_BADGE_1, "Бесплатно", "Free");
+            changed += replaceExact(strings, RU_JSON_FREE_BADGE_2, "Бесплатно", "Free");
+            changed += replaceExact(strings, RU_JSON_VARIANT_DEFAULT, "По умолчанию", "По ум.");
             if (changed == 0) {
                 return original;
             }

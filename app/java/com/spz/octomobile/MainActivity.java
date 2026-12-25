@@ -23,6 +23,9 @@ import android.widget.TextView;
 
 import com.spz.octomobile.runtime.HttpProbe;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /** WebView-хост: грузит Bootstrap-страницу, ждёт готовности сервера и открывает UI. */
 public class MainActivity extends Activity implements RuntimeBus.Listener {
 
@@ -90,6 +93,16 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             new java.util.concurrent.ConcurrentHashMap<>();
     /** URL app_bg.wasm, которые патчить не нужно/не получилось — отдаём сетью. */
     private final java.util.Set<String> wasmSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Пропатченный /api/provider (пустое имя провайдера): url -> json. */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> providerCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** URL /api/provider, которые патчить не нужно/не получилось — отдаём сетью. */
+    private final java.util.Set<String> providerSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Пропатченный /api/integration (пустое имя интеграции opencode): url -> json. */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> integrationCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** URL /api/integration, которые патчить не нужно/не получилось — отдаём сетью. */
+    private final java.util.Set<String> integrationSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Шаблон assets/projects_seed.js (подстановка проектов сервера в localStorage). */
     private String projectSeedJs = null;
 
@@ -645,7 +658,17 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                                 android.webkit.WebResourceRequest request) {
                             android.webkit.WebResourceResponse wasmResp =
                                     interceptAppWasm(request.getUrl());
-                            return wasmResp != null ? wasmResp
+                            if (wasmResp != null) {
+                                return wasmResp;
+                            }
+                            android.webkit.WebResourceResponse provResp =
+                                    interceptProviderJson(request.getUrl());
+                            if (provResp != null) {
+                                return provResp;
+                            }
+                            android.webkit.WebResourceResponse integResp =
+                                    interceptIntegrationJson(request.getUrl());
+                            return integResp != null ? integResp
                                     : interceptRussianChunk(request.getUrl());
                         }
                     });
@@ -732,7 +755,15 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return pick;
                 }
                 android.webkit.WebResourceResponse wasmResp = interceptAppWasm(uri);
-                return wasmResp != null ? wasmResp : interceptRussianChunk(uri);
+                if (wasmResp != null) {
+                    return wasmResp;
+                }
+                android.webkit.WebResourceResponse provResp = interceptProviderJson(uri);
+                if (provResp != null) {
+                    return provResp;
+                }
+                android.webkit.WebResourceResponse integResp = interceptIntegrationJson(uri);
+                return integResp != null ? integResp : interceptRussianChunk(uri);
             }
 
             @Override
@@ -760,7 +791,15 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return pick;
                 }
                 android.webkit.WebResourceResponse wasmResp = interceptAppWasm(uri);
-                return wasmResp != null ? wasmResp : interceptRussianChunk(uri);
+                if (wasmResp != null) {
+                    return wasmResp;
+                }
+                android.webkit.WebResourceResponse provResp = interceptProviderJson(uri);
+                if (provResp != null) {
+                    return provResp;
+                }
+                android.webkit.WebResourceResponse integResp = interceptIntegrationJson(uri);
+                return integResp != null ? integResp : interceptRussianChunk(uri);
             }
 
             @Override
@@ -808,6 +847,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                         Log.i(TAG, "версия сборки обновилась до " + vc + ": сбрасываю web-кэши");
                         view.evaluateJavascript(
                                 "(async()=>{try{localStorage.removeItem('rune.dev:plugins.contributions');"
+                                        + "for(const lk of Object.keys(localStorage)){if(lk.includes('rune.launch.catalog'))localStorage.removeItem(lk);}"
                                         + "const ks=await caches.keys();for(const k of ks)await caches.delete(k);"
                                         + "const rs=await navigator.serviceWorker.getRegistrations();"
                                         + "for(const r of rs)await r.unregister();}catch(e){}"
@@ -1266,6 +1306,136 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         }
         return new android.webkit.WebResourceResponse("application/wasm", "UTF-8",
                 new java.io.ByteArrayInputStream(body));
+    }
+
+    /**
+     * Убирает префикс источника из строки модели в футере opencode 2.6+: UI
+     * собирает подпись модели как «{provider.name} / {model.name}», поэтому
+     * в /api/provider заменяем name каждого провайдера пробелом: пустое имя
+     * UI заменяет на id провайдера («opencode»), а пробел — непустое, и в
+     * строке визуально остаётся только имя модели. Оригинал тянем с того же
+     * адреса через HttpProbe.
+     */
+    private android.webkit.WebResourceResponse interceptProviderJson(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String path = uri.getPath();
+        if (path == null || !path.endsWith("/api/provider")) {
+            return null;
+        }
+        // Ключ кэша нормализуем декодированием: wasm ходит за провайдерами с
+        // экранированным query (?location%5Bdirectory%5D=%2F...), а пикер — с
+        // буквальным (?location[directory]=...). Без нормализации экранированный
+        // вариант не совпадает с рабочим ключом и уходит в сеть без патча.
+        String url = Uri.decode(uri.toString());
+        if (providerSkip.contains(url)) {
+            Log.i(TAG, "provider: пропуск по списку исключений: " + url);
+            return null;
+        }
+        String body = providerCache.get(url);
+        if (body == null) {
+            String original = HttpProbe.get(url, serverPassword());
+            if (original == null) {
+                Log.w(TAG, "provider: оригинал недоступен, отдаём как есть: " + path);
+                return null;
+            }
+            try {
+                int changed = 0;
+                JSONObject root = new JSONObject(original);
+                Object data = root.opt("data");
+                if (data instanceof JSONArray) {
+                    JSONArray arr = (JSONArray) data;
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject provider = arr.optJSONObject(i);
+                        if (provider != null && provider.has("name")) {
+                            provider.put("name", " ");
+                            changed++;
+                        }
+                    }
+                }
+                if (changed == 0) {
+                    // Пустой/неполный ответ на холодном старте (data:[] до загрузки
+                    // каталога на сервере) — не повод навсегда отключать патч:
+                    // следующий запрос может уже принести провайдеров.
+                    Log.w(TAG, "provider: нечего патчить сейчас, ответ: "
+                            + original.substring(0, Math.min(200, original.length())));
+                    return null;
+                }
+                body = root.toString();
+                providerCache.put(url, body);
+                Log.i(TAG, "provider: префикс источника убран, провайдеров " + changed);
+            } catch (Exception e) {
+                Log.w(TAG, "provider: патч не применён: " + e);
+                providerSkip.add(url);
+                return null;
+            }
+        }
+        return new android.webkit.WebResourceResponse("application/json", "UTF-8",
+                new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.Charset.forName("UTF-8"))));
+    }
+
+    /**
+     * Дополнение к interceptProviderJson: launch catalog собирает имя провайдера
+     * join-ом с /api/integration по integrationID, и при пустом provider.name
+     * берёт integration.name («OpenCode»). Зануляем name записи opencode, чтобы
+     * префикс источника в строке модели футера исчез полностью. Оригинал тянем
+     * с того же адреса через HttpProbe.
+     */
+    private android.webkit.WebResourceResponse interceptIntegrationJson(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String path = uri.getPath();
+        if (path == null || !path.endsWith("/api/integration")) {
+            return null;
+        }
+        // См. interceptProviderJson: нормализуем ключ кэша декодированием URL.
+        String url = Uri.decode(uri.toString());
+        if (integrationSkip.contains(url)) {
+            Log.i(TAG, "integration: пропуск по списку исключений: " + url);
+            return null;
+        }
+        String body = integrationCache.get(url);
+        if (body == null) {
+            String original = HttpProbe.get(url, serverPassword());
+            if (original == null) {
+                Log.w(TAG, "integration: оригинал недоступен, отдаём как есть: " + path);
+                return null;
+            }
+            try {
+                int changed = 0;
+                JSONObject root = new JSONObject(original);
+                Object data = root.opt("data");
+                if (data instanceof JSONArray) {
+                    JSONArray arr = (JSONArray) data;
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject item = arr.optJSONObject(i);
+                        if (item != null && "opencode".equals(item.optString("id"))
+                                && item.has("name")) {
+                            item.put("name", "");
+                            changed++;
+                        }
+                    }
+                }
+                if (changed == 0) {
+                    // См. interceptProviderJson: пустой ответ на холодном старте —
+                    // не отключаем патч навсегда.
+                    Log.w(TAG, "integration: нечего патчить сейчас, ответ: "
+                            + original.substring(0, Math.min(200, original.length())));
+                    return null;
+                }
+                body = root.toString();
+                integrationCache.put(url, body);
+                Log.i(TAG, "integration: имя источника убрано, записей " + changed);
+            } catch (Exception e) {
+                Log.w(TAG, "integration: патч не применён: " + e);
+                integrationSkip.add(url);
+                return null;
+            }
+        }
+        return new android.webkit.WebResourceResponse("application/json", "UTF-8",
+                new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.Charset.forName("UTF-8"))));
     }
 
     /** Возвращает true, если ссылку надо открыть вне приложения. */
