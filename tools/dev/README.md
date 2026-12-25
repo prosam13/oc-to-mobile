@@ -34,7 +34,7 @@ python tools/dev/extract_pty_daemon.py --binary path/to/opencode --out out/openc
 `usr` внутри stage0 и печатает размеры и `sha256`.
 
 ```bash
-python tools/dev/stage_upstream.py path/to/opencode_2.3.2_aarch64.deb
+python tools/dev/stage_upstream.py path/to/opencode_2.6.7_aarch64.deb
 python tools/dev/stage_upstream.py path/to/opencode.deb --stage0 E:/project_opencode/opencode_android/_work/stage0
 ```
 
