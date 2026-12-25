@@ -113,6 +113,99 @@
         return el ? (el.textContent || '').trim().slice(0, 200) : 'none';
     }
 
+    /*
+     * Дубль карточки на экране «Серверы»: инвентарь хоста добавляет свою own-запись
+     * (подпись «localhost»), а сохранённый список содержит тот же сервер по URL
+     * страницы (http://127.0.0.1:PORT) — экран показывает две карточки одного адреса.
+     * Удаляем сохранённые http-записи с тем же loopback-origin, что у текущей страницы
+     * (localhost/127.0.0.1/[::1] эквивалентны); записи чужих адресов не трогаем.
+     * Список в LS может быть объектом {"0": ...}, а не массивом — обрабатываем обе формы.
+     */
+    function loopbackOrigin(u) {
+        try {
+            var x = new URL(String(u));
+            var h = x.hostname.toLowerCase();
+            if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]') {
+                var port = x.port;
+                var def = (x.protocol === 'https:' ? '443' : '80');
+                return x.protocol + '//127.0.0.1' + (port && port !== def ? ':' + port : '');
+            }
+        } catch (e) {
+            // не URL — не loopback
+        }
+        return null;
+    }
+
+    function dedupServers() {
+        try {
+            var origin = loopbackOrigin(location.origin) || location.origin;
+            for (var i = 0; i < localStorage.length; i++) {
+                var key = localStorage.key(i);
+                if (!key || key.indexOf('opencode.global.dat:server') !== 0) {
+                    continue;
+                }
+                var raw = localStorage.getItem(key);
+                if (!raw) {
+                    continue;
+                }
+                var data;
+                try {
+                    data = JSON.parse(raw);
+                } catch (e) {
+                    continue;
+                }
+                if (!data || !data.list) {
+                    continue;
+                }
+                var isArr = Array.isArray(data.list);
+                var items = [];
+                if (isArr) {
+                    items = data.list;
+                } else {
+                    for (var k in data.list) {
+                        items.push(data.list[k]);
+                    }
+                }
+                var kept = [];
+                var removed = [];
+                for (var j = 0; j < items.length; j++) {
+                    var item = items[j];
+                    var u = item && item.http && item.http.url;
+                    if (u && (loopbackOrigin(u) || u) === origin) {
+                        removed.push(u);
+                        continue;
+                    }
+                    kept.push(item);
+                }
+                log('dedup servers: ключ=' + key + ' записей=' + items.length
+                    + ' убрано=' + removed.length
+                    + (removed.length ? ' (' + removed.join(', ') + ')' : ''));
+                if (!removed.length) {
+                    continue;
+                }
+                if (isArr) {
+                    data.list = kept;
+                } else {
+                    var nl = {};
+                    for (var m = 0; m < kept.length; m++) {
+                        nl[String(m)] = kept[m];
+                    }
+                    data.list = nl;
+                }
+                if (data.hostnames) {
+                    for (var r = 0; r < removed.length; r++) {
+                        delete data.hostnames[removed[r]];
+                    }
+                }
+                localStorage.setItem(key, JSON.stringify(data));
+            }
+        } catch (e) {
+            log('dedup servers failed: ' + e);
+        }
+    }
+
+    dedupServers();
+
     (async function () {
         // Страховка: если автозаполнение почему-то зависло, форму всё равно показываем —
         // иначе пользователь останется с пустым экраном (гейт спрятан стилем).
