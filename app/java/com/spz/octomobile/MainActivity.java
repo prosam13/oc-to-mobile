@@ -180,6 +180,18 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     /** Последний URL, который мы сами грузили: getUrl() бывает null во время навигации. */
     private volatile String lastLoadedUrl;
 
+    /** Метка времени (uptimeMillis), до которого идёт обмен pair-кода на signin-токен. */
+    private volatile long pairInProgressUntilMs = 0;
+
+    /** JS сброса web-кэшей при обновлении версии сборки (вызывается из onPageFinished). */
+    private static final String BUST_JS =
+            "(async()=>{try{localStorage.removeItem('rune.dev:plugins.contributions');"
+            + "for(const lk of Object.keys(localStorage)){if(lk.includes('rune.launch.catalog'))localStorage.removeItem(lk);}"
+            + "const ks=await caches.keys();for(const k of ks)await caches.delete(k);"
+            + "const rs=await navigator.serviceWorker.getRegistrations();"
+            + "for(const r of rs)await r.unregister();}catch(e){}"
+            + "setTimeout(()=>location.reload(),250);})()";
+
     /** Ключ savedInstanceState: какую страницу показывали перед пересозданием Activity. */
     private static final String STATE_LAST_URL = "ocm.lastUrl";
 
@@ -837,22 +849,50 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 // Одноразово при смене версии сборки сбрасываем web-кэши: Service Worker
                 // может отдать старый ru.json в обход перехвата, а contributions плагинов
                 // кэшируются по hash и после обновления показывают старые строки.
-                // PREF пишем сразу, чтобы не зациклиться на reload-ах.
+                // Чистая установка (PREF отсутствует): устаревших кэшей нет — только
+                // записываем версию, без сброса и reload.
+                // Обмен pair-кода (/auth/connect/ -> редирект на /#pair=<code>) нельзя
+                // прерывать reload-ом через 250 мс: UI не успевает обменять код на
+                // signin-токен и показывает ворота сопряжения. Поэтому при активном
+                // pair-обмене bust откладываем на 10 с (к тому моменту обмен завершён,
+                // reload безопасен), PREF при этом сразу не пишем.
                 try {
                     android.content.SharedPreferences prefs =
                             getSharedPreferences(AppConfig.PREFS, MODE_PRIVATE);
                     int vc = AppConfig.versionCode(MainActivity.this);
-                    if (vc > 0 && prefs.getInt(AppConfig.PREF_LAST_SEEN_VC, 0) < vc) {
+                    boolean pairFlow = (url != null
+                            && (url.contains("/auth/connect/") || url.contains("#pair=")))
+                            || android.os.SystemClock.uptimeMillis() < pairInProgressUntilMs;
+                    if (vc > 0 && !prefs.contains(AppConfig.PREF_LAST_SEEN_VC)) {
                         prefs.edit().putInt(AppConfig.PREF_LAST_SEEN_VC, vc).apply();
-                        Log.i(TAG, "версия сборки обновилась до " + vc + ": сбрасываю web-кэши");
-                        view.evaluateJavascript(
-                                "(async()=>{try{localStorage.removeItem('rune.dev:plugins.contributions');"
-                                        + "for(const lk of Object.keys(localStorage)){if(lk.includes('rune.launch.catalog'))localStorage.removeItem(lk);}"
-                                        + "const ks=await caches.keys();for(const k of ks)await caches.delete(k);"
-                                        + "const rs=await navigator.serviceWorker.getRegistrations();"
-                                        + "for(const r of rs)await r.unregister();}catch(e){}"
-                                        + "setTimeout(()=>location.reload(),250);})()",
-                                null);
+                    } else if (vc > 0
+                            && prefs.getInt(AppConfig.PREF_LAST_SEEN_VC, 0) < vc) {
+                        if (pairFlow) {
+                            final int fvc = vc;
+                            view.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        android.content.SharedPreferences p2 = getSharedPreferences(
+                                                AppConfig.PREFS, MODE_PRIVATE);
+                                        if (p2.getInt(AppConfig.PREF_LAST_SEEN_VC, 0) < fvc) {
+                                            p2.edit().putInt(AppConfig.PREF_LAST_SEEN_VC, fvc).apply();
+                                            Log.i(TAG, "версия сборки обновилась до " + fvc
+                                                    + ": сбрасываю web-кэши (отложенный bust после pair)");
+                                            view.evaluateJavascript(BUST_JS, null);
+                                        }
+                                    } catch (Exception e) {
+                                        Log.w(TAG, "отложенный сброс web-кэшей не удался: "
+                                                + e.getMessage());
+                                    }
+                                }
+                            }, 10000);
+                            Log.i(TAG, "pair-обмен идёт, bust отложен на 10 с");
+                        } else {
+                            prefs.edit().putInt(AppConfig.PREF_LAST_SEEN_VC, vc).apply();
+                            Log.i(TAG, "версия сборки обновилась до " + vc + ": сбрасываю web-кэши");
+                            view.evaluateJavascript(BUST_JS, null);
+                        }
                     }
                 } catch (Exception e) {
                     Log.w(TAG, "сброс web-кэшей при обновлении не удался: " + e.getMessage());
@@ -1530,6 +1570,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
         serversScreen = false;
         serverPageLoaded = false;
         lastLoadedUrl = url;
+        if (url.contains("/auth/connect/")) {
+            pairInProgressUntilMs = android.os.SystemClock.uptimeMillis() + 30000;
+        }
         web.loadUrl(url);
     }
 
