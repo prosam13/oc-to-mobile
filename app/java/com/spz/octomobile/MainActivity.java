@@ -20,6 +20,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.spz.octomobile.runtime.HttpProbe;
 
@@ -52,6 +53,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private static final int REQ_STORAGE_PERMISSION = 1002;
     private static final int REQ_FILE_CHOOSER = 1003;
     private static final int REQ_CAMERA = 1004;
+    private static final int REQ_EXPORT_SAVE = 1005;
 
     private WebView web;
     private ProgressBar progress;
@@ -65,6 +67,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
     private String notifyShimJs = null;
     /** assets/topmenu.js: язычок вверху и выдвижное меню оболочки. */
     private String topMenuJs = null;
+    /** assets/exportfix.js: перехват blob-экспорта сессии из веб-UI. */
+    private String exportFixJs = null;
+    private byte[] pendingExportBytes = null;
+    private String pendingExportName = null;
     /** Идентификатор уведомления из тапа по системному уведомлению ждёт загрузки UI. */
     private String pendingNotifyClick = null;
     /** Страница UI opencode загружена — можно отдавать ей события. */
@@ -400,6 +406,10 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             deliverChosenFiles(resultCode, data);
             return;
         }
+        if (requestCode == REQ_EXPORT_SAVE) {
+            deliverExportSave(resultCode, data);
+            return;
+        }
         if (requestCode != REQ_PICK_FOLDER) {
             return;
         }
@@ -462,6 +472,31 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             callback.onReceiveValue(null);
             return false;
         }
+    }
+
+    private void deliverExportSave(int resultCode, Intent data) {
+        byte[] bytes = pendingExportBytes;
+        String name = pendingExportName;
+        pendingExportBytes = null;
+        pendingExportName = null;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null || bytes == null) {
+            Log.i(TAG, "export: сохранение отменено");
+            return;
+        }
+        final Uri uri = data.getData();
+        new Thread(() -> {
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new java.io.IOException("нет потока записи");
+                out.write(bytes);
+                Log.i(TAG, "export: сохранено " + name + " -> " + uri);
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Экспорт сохранён: " + name, Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                Log.w(TAG, "export: не удалось записать файл", e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Не удалось сохранить файл экспорта", Toast.LENGTH_SHORT).show());
+            }
+        }, "ocm-export-save").start();
     }
 
     /** Результат системного выбора файла — отдаём его в WebView (null = отмена). */
@@ -739,6 +774,33 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 request.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             }
         });
+        // Страховка для обычных http-загрузок: blob сюда не попадает, его
+        // перехватывает assets/exportfix.js и отдаёт через saveExportedFile.
+        web.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            Log.i(TAG, "download: " + url + " mime=" + mimeType + " len=" + contentLength);
+            if (url == null || url.startsWith("blob:")) {
+                return; // blob перехватывает exportfix.js
+            }
+            String filename = filenameFromDisposition(contentDisposition);
+            if (filename == null && url != null) {
+                try {
+                    String path = Uri.parse(url).getLastPathSegment();
+                    filename = path;
+                } catch (Exception ignored) {}
+            }
+            if (filename == null || filename.isEmpty()) filename = "export.bin";
+            final String fname = filename;
+            new Thread(() -> {
+                byte[] bytes = HttpProbe.getBytes(url, serverPassword());
+                if (bytes == null) {
+                    Log.w(TAG, "download: не удалось скачать " + url);
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "Не удалось скачать файл: " + fname, Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                saveExportedFile(fname, mimeType, bytes);
+            }, "ocm-download").start();
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             @SuppressWarnings("deprecation")
@@ -907,6 +969,7 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                 }
                 injectNotifyShim();
                 injectTopMenu();
+                injectExportFix();
                 serverPageLoaded = true;
                 deliverNotifyClick();
                 view.evaluateJavascript(
@@ -1814,6 +1877,81 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             }
         }
         web.evaluateJavascript(topMenuJs, null);
+    }
+
+    /**
+     * Подключает assets/exportfix.js: перехват blob-экспорта сессии из
+     * веб-UI (в WebView blob-download теряется), байты уходят в мост.
+     */
+    private void injectExportFix() {
+        if (exportFixJs == null) {
+            try (java.io.InputStream in = getAssets().open("exportfix.js")) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                exportFixJs = out.toString("UTF-8");
+            } catch (Exception e) {
+                Log.w(TAG, "exportfix: нет ассета exportfix.js: " + e);
+                return;
+            }
+        }
+        web.evaluateJavascript(exportFixJs, null);
+    }
+
+    /** Экспорт сессии из UI: показываем системный диалог «создать документ» — пользователь выбирает место. */
+    public void saveExportedFile(String name, String mime, byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            Log.w(TAG, "export: пустой файл от UI");
+            return;
+        }
+        pendingExportBytes = bytes;
+        pendingExportName = (name == null || name.isEmpty()) ? "session-export.md" : name;
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType(mime == null || mime.isEmpty() ? "text/markdown" : mime);
+            intent.putExtra(Intent.EXTRA_TITLE, pendingExportName);
+            try {
+                startActivityForResult(intent, REQ_EXPORT_SAVE);
+                Log.i(TAG, "export: диалог сохранения, файл " + pendingExportName + " (" + bytes.length + " байт)");
+            } catch (Exception e) {
+                pendingExportBytes = null;
+                Log.w(TAG, "export: не удалось открыть диалог сохранения", e);
+                Toast.makeText(this, "Не удалось сохранить файл экспорта", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    /** Имя файла из Content-Disposition (filename="..." или filename=...), null если нет. */
+    private String filenameFromDisposition(String disposition) {
+        if (disposition == null) {
+            return null;
+        }
+        String quoted = "\"";
+        int key = disposition.toLowerCase(java.util.Locale.ROOT).indexOf("filename=");
+        if (key < 0) {
+            return null;
+        }
+        int start = key + "filename=".length();
+        while (start < disposition.length() && disposition.charAt(start) == ' ') {
+            start++;
+        }
+        if (start < disposition.length() && disposition.charAt(start) == '"') {
+            int end = disposition.indexOf(quoted, start + 1);
+            if (end <= start + 1) {
+                return null;
+            }
+            return disposition.substring(start + 1, end);
+        }
+        int end = disposition.indexOf(';', start);
+        if (end < 0) {
+            end = disposition.length();
+        }
+        String name = disposition.substring(start, end).trim();
+        return name.isEmpty() ? null : name;
     }
 
     /** Тап по системному уведомлению: отдаём клик в UI (переход на нужную сессию). */

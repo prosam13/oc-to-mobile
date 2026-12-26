@@ -220,6 +220,22 @@ public class WebBridge {
         return "";
     }
 
+    /** Экспорт из веб-UI: JS перехватил blob-download, байты в base64 — открыть диалог сохранения. */
+    @JavascriptInterface
+    public void saveExportedFile(String name, String mime, String base64) {
+        if (!trusted()) return;
+        byte[] bytes;
+        try {
+            bytes = android.util.Base64.decode(base64 == null ? "" : base64, android.util.Base64.DEFAULT);
+        } catch (Exception e) {
+            Log.w(TAG, "export: не удалось декодировать файл", e);
+            return;
+        }
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).saveExportedFile(name, mime, bytes);
+        }
+    }
+
     /** Системное уведомление из веб-UI (см. assets/notifyshim.js). */
     @JavascriptInterface
     public void notifyMessage(String id, String title, String body) {
