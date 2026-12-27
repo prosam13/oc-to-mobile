@@ -28,6 +28,7 @@
             refresh: 'Обновить',
             label: 'Меню',
             reload: 'Перезагрузить интерфейс',
+            projectFolder: 'Папка проекта',
             limitDismiss: 'Убрать сообщение о лимите',
             stuckTitle: 'Интерфейс не отвечает',
             stuckHint: 'Ответ отправлен, но сервер молчит. Перезагрузить?',
@@ -39,6 +40,7 @@
             refresh: 'Refresh',
             label: 'Menu',
             reload: 'Reload interface',
+            projectFolder: 'Project folder',
             limitDismiss: 'Dismiss limit message',
             stuckTitle: 'Interface is not responding',
             stuckHint: 'The reply was sent but the server is silent. Reload?',
@@ -167,6 +169,23 @@
         log('меню: перезагрузка страницы');
         location.reload();
     });
+    // Выбор папки проекта. В UI 2.6.7 (Rune/canvas) кнопка «Добавить проект»
+    // рисуется на canvas: DOM-перехват projectpick.js её не видит, а родной
+    // диалог листает только HOME сервера и не показывает /storage/emulated/0.
+    // Поэтому папку выбирает наш FolderPickerActivity, а проект регистрирует
+    // Java на сервере (openProject: /api/fs/list + /api/location) и
+    // перезагружает интерфейс. Только для локального сервера: путь телефона
+    // внешнему серверу не виден.
+    if (local) {
+        addItem(T.projectFolder, function () {
+            log('меню: выбор папки проекта');
+            try {
+                OCM.pickFolder();
+            } catch (e) {
+                log('меню: pickFolder недоступен (' + e + ')');
+            }
+        });
+    }
     addItem(T.limitDismiss, dismissLimit);
 
     /*

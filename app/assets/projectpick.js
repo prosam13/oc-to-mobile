@@ -91,8 +91,13 @@
     }
 
     function dialog() {
-        var nodes = document.querySelectorAll('[data-component="dialog-v2"]');
+        // poc 2.6.7: диалог выбора папки — #directory-picker[role="dialog"]
+        // с aria-label, атрибутов data-component там больше нет.
+        var nodes = document.querySelectorAll(
+            '[data-component="dialog-v2"],#directory-picker,[role="dialog"]');
         for (var i = 0; i < nodes.length; i++) {
+            var label = nodes[i].getAttribute('aria-label');
+            if (label && LBL.dialog.indexOf(label) >= 0) return nodes[i];
             if (hasLabel(textOf(nodes[i]), LBL.dialog)) return nodes[i];
         }
         return null;
@@ -128,7 +133,7 @@
         if (hideStyle || !document.head) return;
         hideStyle = document.createElement('style');
         hideStyle.textContent =
-            '[data-component="dialog-v2"],[data-slot="dialog-overlay"],[role="dialog"]' +
+            '[data-component="dialog-v2"],[data-slot="dialog-overlay"],[role="dialog"],#directory-picker' +
             '{opacity:0!important;pointer-events:none!important}';
         document.head.appendChild(hideStyle);
     }
@@ -157,9 +162,30 @@
         return clickAny(LBL.add);
     }
 
+    /**
+     * Триггер списка проектов. poc 2.6.7: кнопки «Все проекты» с aria-label
+     * «Проекты»/«Projects» и aria-expanded (data-component выпадашки нет).
+     */
+    function projectsTrigger() {
+        var dd = document.querySelector(DROPDOWN_SELECTOR);
+        if (dd) return dd;
+        var btns = document.querySelectorAll('button');
+        for (var i = 0; i < btns.length; i++) {
+            var label = btns[i].getAttribute('aria-label');
+            if (label === 'Проекты' || label === 'Projects') return btns[i];
+        }
+        for (var j = 0; j < btns.length; j++) {
+            if (btns[j].hasAttribute('aria-expanded')
+                    && (textOf(btns[j]) === 'Все проекты' || textOf(btns[j]) === 'All projects')) {
+                return btns[j];
+            }
+        }
+        return null;
+    }
+
     async function openDialog() {
         if (dialog()) return true;
-        var dd = document.querySelector(DROPDOWN_SELECTOR);
+        var dd = projectsTrigger();
         if (dd) {
             if (!menuOpen(dd)) dd.click();
         } else if (!clickAny(LBL.all)) {
@@ -230,6 +256,16 @@
         if (!target || !target.closest) return null;
         var el = target.closest(ADD_SELECTOR);
         if (el) return el;
+        // poc 2.6.7: «Добавить проект» — обычный BUTTON без data-action.
+        // Тап может прийтись по иконке (svg/path) или по области кнопки вне
+        // текстового span, поэтому поднимаемся по предкам до элемента,
+        // чей текст целиком равен подписи (это сама кнопка).
+        var node = target;
+        for (var depth = 0; node && depth < 8; depth++) {
+            var t = textOf(node);
+            if (t === 'Добавить проект' || t === 'Add project') return node;
+            node = node.parentElement;
+        }
         var els = [];
         for (var k = 0; k < LBL.add.length; k++) {
             els = els.concat(leaves(LBL.add[k]));
@@ -240,6 +276,37 @@
         return null;
     }
 
+    /** Родной диалог реально видим (а не скрытое зеркало канваса в DOM). */
+    function dialogVisible(d) {
+        d = d || dialog();
+        if (!d) return false;
+        try {
+            var cs = getComputedStyle(d);
+            return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.pointerEvents !== 'none';
+        } catch (e) {
+            return true;
+        }
+    }
+
+    /** Закрыть родной диалог, если он успел открыться под нашим пикером. */
+    function closeNativeDialog() {
+        showDialog();
+        var d = dialog();
+        if (!d || !dialogVisible(d)) return false;
+        var btns = d.querySelectorAll('button, [role="button"]');
+        for (var i = 0; i < btns.length; i++) {
+            var t = rawText(btns[i]);
+            if (t === 'Отмена' || t === 'Cancel') {
+                btns[i].click();
+                return true;
+            }
+        }
+        document.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true
+        }));
+        return true;
+    }
+
     function startPick(source) {
         if (pending) return;
         pending = true;
@@ -247,18 +314,86 @@
         setTimeout(function () { pending = false; }, 60000);
         log('«Добавить проект» (' + source + ') -> нативный выбор папки');
         try {
+            // Прячем родной диалог сразу: если канвас успел его открыть,
+            // пользователь не увидит вспышку, пока поднимается наш пикер.
+            hideDialog();
             OCMobile.pickFolder();
         } catch (e) {
             pending = false;
+            showDialog();
             log('pickFolder error ' + e);
         }
+    }
+
+    function rawText(el) {
+        return ((el.textContent || '').trim().replace(/\s+/g, ' '));
+    }
+
+    function clickableAncestor(el) {
+        var node = el;
+        for (var depth = 0; node && depth < 6; depth++) {
+            var tag = (node.tagName || '').toUpperCase();
+            if (tag === 'BUTTON' || tag === 'A' || node.getAttribute('role') === 'button') return node;
+            node = node.parentElement;
+        }
+        return el;
+    }
+
+    /**
+     * poc 2.6.7: UI рисуется на CANVAS, все pointer-события приходят в канвас,
+     * а он по координатам сам находит виджет и программно кликает скрытую
+     * кнопку. Если перехват сработает только на click, канвас на pointerdown
+     * успевает открыть родной диалог — он мелькает перед нашим пикером.
+     * Поэтому ищем кнопку «Добавить проект» по точке касания (прямоугольник
+     * зеркальной кнопки в DOM) и перехватываем ещё в capture-фазе, до канваса.
+     */
+    function addProjectAtPoint(x, y) {
+        if (typeof x !== 'number' || typeof y !== 'number') return null;
+        var cands = [];
+        var sel = document.querySelectorAll(ADD_SELECTOR);
+        for (var i = 0; i < sel.length; i++) cands.push(sel[i]);
+        for (var k = 0; k < LBL.add.length; k++) {
+            var lv = leaves(LBL.add[k]);
+            for (var m = 0; m < lv.length; m++) cands.push(lv[m]);
+        }
+        if (!cands.length) {
+            // Зеркало канваса может отдавать текст только в textContent.
+            var all = document.querySelectorAll('button,[role="button"],div,span,li,a');
+            for (var j = 0; j < all.length && cands.length < 10; j++) {
+                var t = rawText(all[j]);
+                for (var n = 0; n < LBL.add.length; n++) {
+                    if (t === LBL.add[n]) { cands.push(all[j]); break; }
+                }
+            }
+        }
+        for (var c = 0; c < cands.length; c++) {
+            var node = clickableAncestor(cands[c]);
+            var r = node.getBoundingClientRect();
+            if (r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return node;
+        }
+        return null;
+    }
+
+    function eventPoint(ev) {
+        if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
+            return { x: ev.clientX, y: ev.clientY };
+        }
+        var t = (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]);
+        return t ? { x: t.clientX, y: t.clientY } : null;
+    }
+
+    function hitAddProject(ev) {
+        var hit = addProjectHit(ev.target);
+        if (hit) return hit;
+        var pt = eventPoint(ev);
+        return pt ? addProjectAtPoint(pt.x, pt.y) : null;
     }
 
     // Вместо родного диалога opencode открываем свой пикер: он умеет
     // /storage/emulated/0 и Storage Access Framework.
     document.addEventListener('click', function (ev) {
         if (bypass) return;
-        var hit = addProjectHit(ev.target);
+        var hit = hitAddProject(ev);
         if (!hit) return;
         ev.preventDefault();
         ev.stopPropagation();
@@ -266,12 +401,13 @@
         startPick(hit.getAttribute('data-action') || 'label');
     }, true);
 
-    // Страховка от программных кликов (element.click() без события pointerdown,
-    // реактовские обработчики на mousedown, тач-жесты) — перехватываем и это.
-    ['pointerdown', 'mousedown', 'touchstart'].forEach(function (type) {
+    // Канвас открывает родной диалог уже на pointerdown/pointerup, поэтому
+    // перехватываем все фазы жеста в capture (до обработчиков канваса).
+    // Страховка нужна и от программных кликов (element.click()).
+    ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend'].forEach(function (type) {
         document.addEventListener(type, function (ev) {
             if (bypass) return;
-            if (!addProjectHit(ev.target)) return;
+            if (!hitAddProject(ev)) return;
             ev.preventDefault();
             ev.stopPropagation();
             ev.stopImmediatePropagation();
@@ -288,27 +424,25 @@
     var observer = null;
 
     function onForeignDialog(node) {
-        if (bypass || pending) return;
+        if (bypass) return;
         if (node === watchedDialog) return;
         watchedDialog = node;
-        log('родной диалог открыт без нашего перехвата -> закрываем');
+        // Прячем в любом случае: если наш пикер уже вызван (pending), родной
+        // диалог успел открыться раньше него и не должен мелькать поверх.
         hideDialog();
+        if (pending) return;
+        log('родной диалог открыт без нашего перехвата -> закрываем');
         startPick('foreign-dialog');
         // Дадим пользователю вернуться из пикера, затем снимем скрытие.
-        setTimeout(function () { showDialog(); watchedDialog = null; }, 4000);
+        setTimeout(function () { if (!pending) showDialog(); watchedDialog = null; }, 4000);
     }
 
     function watchDialogs() {
         if (observer || !document.body) return;
         observer = new MutationObserver(function () {
-            if (bypass || pending) return;
-            var nodes = document.querySelectorAll('[data-component="dialog-v2"]');
-            for (var i = 0; i < nodes.length; i++) {
-                if (hasLabel(textOf(nodes[i]), LBL.dialog)) {
-                    onForeignDialog(nodes[i]);
-                    return;
-                }
-            }
+            if (bypass) return;
+            var d = dialog();
+            if (d && dialogVisible(d)) onForeignDialog(d);
         });
         observer.observe(document.body, { childList: true, subtree: true });
     }
@@ -321,8 +455,14 @@
 
     /** Возврат из пикера: путь добавляет Java (openProject), здесь — только сброс флага. */
     window.ocmOnFolderPicked = function (path) {
+        var cancelledForeign = !path && !!watchedDialog;
         pending = false;
         watchedDialog = null;
+        if (cancelledForeign) {
+            // Выбор отменён: вернуть экран как до тапа, а не оставлять
+            // всплывший родной диалог с путём HOME сервера.
+            closeNativeDialog();
+        }
         showDialog();
         log(path ? 'picked ' + path : 'выбор отменён');
     };
