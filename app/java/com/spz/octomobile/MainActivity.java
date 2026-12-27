@@ -99,6 +99,9 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
             new java.util.concurrent.ConcurrentHashMap<>();
     /** URL app_bg.wasm, которые патчить не нужно/не получилось — отдаём сетью. */
     private final java.util.Set<String> wasmSkip = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Объединённый en+ru hunspell-словарь из ассетов: url -> тело .dic/.aff. */
+    private final java.util.concurrent.ConcurrentHashMap<String, byte[]> spellCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
     /** Пропатченный /api/provider (пустое имя провайдера): url -> json. */
     private final java.util.concurrent.ConcurrentHashMap<String, String> providerCache =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -715,7 +718,12 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                             }
                             android.webkit.WebResourceResponse integResp =
                                     interceptIntegrationJson(request.getUrl());
-                            return integResp != null ? integResp
+                            if (integResp != null) {
+                                return integResp;
+                            }
+                            android.webkit.WebResourceResponse spellResp =
+                                    interceptSpellDict(request.getUrl());
+                            return spellResp != null ? spellResp
                                     : interceptRussianChunk(request.getUrl());
                         }
                     });
@@ -837,7 +845,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return provResp;
                 }
                 android.webkit.WebResourceResponse integResp = interceptIntegrationJson(uri);
-                return integResp != null ? integResp : interceptRussianChunk(uri);
+                if (integResp != null) {
+                    return integResp;
+                }
+                android.webkit.WebResourceResponse spellResp = interceptSpellDict(uri);
+                return spellResp != null ? spellResp : interceptRussianChunk(uri);
             }
 
             @Override
@@ -873,7 +885,11 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     return provResp;
                 }
                 android.webkit.WebResourceResponse integResp = interceptIntegrationJson(uri);
-                return integResp != null ? integResp : interceptRussianChunk(uri);
+                if (integResp != null) {
+                    return integResp;
+                }
+                android.webkit.WebResourceResponse spellResp = interceptSpellDict(uri);
+                return spellResp != null ? spellResp : interceptRussianChunk(uri);
             }
 
             @Override
@@ -1408,6 +1424,53 @@ public class MainActivity extends Activity implements RuntimeBus.Listener {
                     + body.length + " байт)");
         }
         return new android.webkit.WebResourceResponse("application/wasm", "UTF-8",
+                new java.io.ByteArrayInputStream(body));
+    }
+
+    /**
+     * Отдаёт объединённый en+ru hunspell-словарь под именем en-US. В web-сборке
+     * rune-spell зарегистрирован только тег en-US, ru-тег не загрузится, а
+     * десктопный путь (Windows Spell Checker / Android SpellCheckerSession)
+     * в WebView wasm недоступен. Слитый словарь собран из en-US (SCOWL,
+     * upstream) и ru_RU (LibreOffice, MPL-2.0) с перемаппингом ru-флагов на
+     * свободные ASCII-символы; файлы лежат в assets/spell/en-US.{dic,aff}.
+     * На /spell/ru-RU.* отдаём то же тело на всякий случай.
+     */
+    private android.webkit.WebResourceResponse interceptSpellDict(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String path = uri.getPath();
+        if (path == null) {
+            return null;
+        }
+        String asset = null;
+        if (path.endsWith("/spell/en-US.dic") || path.endsWith("/spell/ru-RU.dic")) {
+            asset = "spell/en-US.dic";
+        } else if (path.endsWith("/spell/en-US.aff") || path.endsWith("/spell/ru-RU.aff")) {
+            asset = "spell/en-US.aff";
+        } else {
+            return null;
+        }
+        String url = uri.toString();
+        byte[] body = spellCache.get(url);
+        if (body == null) {
+            try (java.io.InputStream in = getAssets().open(asset)) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                }
+                body = bos.toByteArray();
+            } catch (Exception e) {
+                Log.w(TAG, "spell: ассет " + asset + " недоступен: " + e);
+                return null;
+            }
+            spellCache.put(url, body);
+            Log.i(TAG, "spell: словарь отдан " + path + " (" + body.length + " байт)");
+        }
+        return new android.webkit.WebResourceResponse("text/plain", "UTF-8",
                 new java.io.ByteArrayInputStream(body));
     }
 

@@ -204,7 +204,50 @@
         }
     }
 
+    /*
+     * Spellcheck Rune в web-сборке 2.6.7 зарегистрирован только для en-US,
+     * русского словаря у сервера нет — все русские слова подчёркивались.
+     * Приложение отдаёт объединённый en+ru словарь под именем en-US
+     * (см. MainActivity.interceptSpellDict), поэтому держим проверку
+     * включённой и один раз перезагружаем страницу, чтобы wasm перечитал
+     * настройки (он читает их только при старте).
+     */
+    function spellOnDefault() {
+        try {
+            var keys = ['opencode.global.dat:settings.v3', 'settings.v3'];
+            var changed = false;
+            for (var i = 0; i < keys.length; i++) {
+                var raw = localStorage.getItem(keys[i]);
+                if (!raw) {
+                    continue;
+                }
+                var data = JSON.parse(raw);
+                data.general = data.general || {};
+                if (data.general.spellcheck !== true) {
+                    data.general.spellcheck = true;
+                    localStorage.setItem(keys[i], JSON.stringify(data));
+                    changed = true;
+                    log('spellcheck: включена (' + keys[i] + ')');
+                }
+            }
+            if (changed) {
+                // Wasm уже стартовал с дефолтом (настройки читаются при загрузке):
+                // без перезагрузки правка LS не применится. Один reload за сессию,
+                // на pair-страницах не трогаем (прервёт обмен кода на токен).
+                var pairFlow = location.href.indexOf('/auth/connect/') >= 0
+                        || location.href.indexOf('#pair=') >= 0;
+                if (!pairFlow && !sessionStorage.getItem('ocm.spellru.reload')) {
+                    sessionStorage.setItem('ocm.spellru.reload', '1');
+                    setTimeout(function () { location.reload(); }, 300);
+                }
+            }
+        } catch (e) {
+            log('spellcheck failed: ' + e);
+        }
+    }
+
     dedupServers();
+    spellOnDefault();
 
     (async function () {
         // Страховка: если автозаполнение почему-то зависло, форму всё равно показываем —

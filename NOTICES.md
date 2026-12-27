@@ -12,6 +12,7 @@ OC to Mobile не содержит собственного сервера и н
 | Компонент | Файл в payload | Версия | Лицензия | Источник |
 |---|---|---|---|---|
 | opencode (сервер + агент) | `server/opencode-js.zip`, `server/opencode-pty` | 2.6.7 | MIT | Termux-пакет `opencode_2.6.7_aarch64.deb` (сборка opencode под Android/bionic) |
+| Русский hunspell-словарь (в составе объединённого en-US) | `app/assets/spell/en-US.dic`, `app/assets/spell/en-US.aff` | — | MPL-2.0 | LibreOffice dictionaries (`ru_RU`) |
 | bun (рантайм сервера) | `server/bun` | 1.5.0 | MIT | Termux-пакет `bun` |
 | ripgrep | `server/rg` | 16.0.0 | MIT OR Unlicense | Termux-пакет `ripgrep` |
 | Termux bootstrap (userland) | `bootstrap.zip` | `bootstrap-2026.12.20-r1+apt.android-7` | GPL-2.0, GPL-3.0, LGPL, BSD, MIT | `termux/termux-packages` |
@@ -28,6 +29,7 @@ OC to Mobile не содержит собственного сервера и н
 | Компонент | Лицензия | Исходники / полный текст |
 |---|---|---|
 | opencode | MIT, Copyright SST / opencode contributors | <https://github.com/sst/opencode>; Android-сборка — Termux-пакет `opencode` в <https://github.com/termux/termux-packages> |
+| Русский hunspell-словарь | MPL-2.0, LibreOffice contributors | <https://github.com/LibreOffice/dictionaries> (каталог `ru_RU`) |
 | bun | MIT, Copyright Oven / контрибьюторы Bun | <https://github.com/oven-sh/bun> |
 | ripgrep | MIT OR Unlicense, Copyright Andrew Gallant | <https://github.com/BurntSushi/ripgrep> |
 | bootstrap | лицензии пакетов Termux | <https://github.com/termux/termux-packages> (поле `LICENSE` в `build.sh` каждого пакета) |
